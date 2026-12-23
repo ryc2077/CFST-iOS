@@ -92,7 +92,7 @@ struct HistoryView: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.white.opacity(0.75))
                         .frame(width: 26, height: 26)
-                        .cfstGlassCircle(tint: Color.cyan.opacity(0.25), interactive: true)
+                        .cfstGlassCircle(tint: Color.cyan.opacity(0.25), interactive: false)
                 }
                 .contentShape(Rectangle())
             }
@@ -110,7 +110,8 @@ struct HistoryView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .cfstGlassCard(cornerRadius: 20, interactive: true)
+        // 卡片内部有手风琴按钮和结果行：保持非交互玻璃，避免内层手势抢走点击。
+        .cfstGlassCard(cornerRadius: 20, interactive: false)
         .cfstGlassID("batch-\(batch.id.uuidString)", in: glassNamespace)
         .contextMenu {
             Button(role: .destructive) {
@@ -159,7 +160,8 @@ struct HistoryView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .cfstGlassCard(cornerRadius: 14, interactive: true)
+            .cfstGlassCard(cornerRadius: 14, interactive: false)
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)
         .contextMenu {

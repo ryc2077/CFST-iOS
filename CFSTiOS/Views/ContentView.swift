@@ -172,24 +172,36 @@ struct ContentView: View {
         GlassGroup(spacing: 6) {
             HStack(spacing: 6) {
                 ForEach(IPMode.allCases, id: \.rawValue) { mode in
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.25)) {
-                            vm.ipMode = mode
-                        }
-                    } label: {
-                        Text(mode.title)
-                            .font(.caption.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .foregroundStyle(vm.ipMode == mode ? Color.white : Color.white.opacity(0.78))
-                            .cfstGlassPill(tint: vm.ipMode == mode ? modeTint(mode).opacity(0.5) : .clear, interactive: true)
-                            .cfstGlassID("ipmode-\(mode.rawValue)", in: glassNamespace)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(vm.isTesting)
-                    .accessibilityLabel("网络模式 \(mode.title)")
+                    ipModeButton(mode)
                 }
             }
+        }
+    }
+
+    /// 原生液态玻璃按钮（选中的用 glassProminent 着色，其他用 glass）。
+    /// 不在 Button label 里再嵌 `.glassEffect(.interactive())`，否则 iOS 26 上点击会被内层玻璃手势吃掉。
+    @ViewBuilder
+    private func ipModeButton(_ mode: IPMode) -> some View {
+        let isSelected = vm.ipMode == mode
+        let button = Button {
+            withAnimation(.easeInOut(duration: 0.25)) {
+                vm.ipMode = mode
+            }
+        } label: {
+            Text(mode.title)
+                .font(.caption.weight(.semibold))
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .contentShape(Capsule())
+        }
+        .disabled(vm.isTesting)
+        .accessibilityLabel("网络模式 \(mode.title)")
+
+        if isSelected {
+            button.cfstProminentButton(tint: modeTint(mode))
+        } else {
+            button.cfstGlassButton(tint: .white)
         }
     }
 
@@ -223,7 +235,6 @@ struct ContentView: View {
                         .padding(.vertical, 6)
                     }
                     .cfstProminentButton(tint: vm.isTesting ? .red : .cyan)
-                    .cfstGlassID("main-cta", in: glassNamespace)
 
                     // 测速目标国家快捷选择器（默认“不限国家”）
                     Menu {
@@ -244,8 +255,8 @@ struct ContentView: View {
                         .padding(.horizontal, 12)
                         .padding(.vertical, 12)
                         .foregroundStyle(.white)
-                        .cfstGlassPill(interactive: true)
-                        .cfstGlassID("country-picker", in: glassNamespace)
+                        .cfstGlassPill(interactive: false)
+                        .contentShape(Capsule())
                     }
                     .disabled(vm.isTesting)
                 }
@@ -369,21 +380,26 @@ struct ContentView: View {
         }
     }
 
+    /// 结果页国家筛选芯片：使用原生玻璃按钮样式，不再把交互式玻璃嵌进 plain Button。
+    @ViewBuilder
     private func countryChip(id: String, label: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
-        Button {
+        let chip = Button {
             withAnimation(.easeInOut(duration: 0.25)) {
                 action()
             }
         } label: {
             Text(label)
                 .font(.caption.weight(.medium))
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .foregroundStyle(isSelected ? Color.white : Color.white.opacity(0.85))
-                .cfstGlassPill(tint: isSelected ? Color.cyan.opacity(0.45) : .clear, interactive: true)
-                .cfstGlassID("chip-" + id, in: glassNamespace)
+                .lineLimit(1)
         }
-        .buttonStyle(.plain)
+        .controlSize(.small)
+        .accessibilityIdentifier("country-chip-" + id)
+
+        if isSelected {
+            chip.cfstProminentButton(tint: .cyan)
+        } else {
+            chip.cfstGlassButton(tint: .white)
+        }
     }
 
     // MARK: - 结果列表
@@ -414,7 +430,7 @@ struct ContentView: View {
                     GlassGroup(spacing: 10) {
                         LazyVStack(spacing: 10) {
                             ForEach(Array(vm.filteredResults.enumerated()), id: \.element.id) { index, item in
-                                ResultRowView(rank: index + 1, result: item, namespace: glassNamespace) {
+                                ResultRowView(rank: index + 1, result: item) {
                                     vm.copyIp(item.ipAddress)
                                 }
                             }
@@ -430,10 +446,15 @@ struct ContentView: View {
     private func badgeView(text: String, color: Color) -> some View {
         Text(text)
             .font(.caption2.weight(.semibold))
-            .padding(.horizontal, 8)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, 10)
             .padding(.vertical, 4)
             .foregroundStyle(.white)
             .cfstGlassPill(tint: color.opacity(0.35), interactive: false)
+            // iOS 26 导航栏会给左侧项套一层玻璃，这里强制按单行理想宽度撑开水平胶囊，
+            // 避免 "IPv4" 被挤成窄圆圈后折行成 "IPv" / "4"。
+            .fixedSize(horizontal: true, vertical: false)
     }
 }
 
@@ -443,7 +464,6 @@ struct ContentView: View {
 struct ResultRowView: View {
     let rank: Int
     let result: SpeedTestResult
-    let namespace: Namespace.ID
     let onTap: () -> Void
 
     var body: some View {
@@ -508,8 +528,9 @@ struct ResultRowView: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .cfstGlassCard(cornerRadius: 18, interactive: true)
-            .cfstGlassID("row-\(result.id.uuidString)", in: namespace)
+            // 卡片作为 Button 的背景：保持非交互玻璃 + 显式 contentShape，整张卡片都能点。
+            .cfstGlassCard(cornerRadius: 18, interactive: false)
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
         .buttonStyle(.plain)
     }

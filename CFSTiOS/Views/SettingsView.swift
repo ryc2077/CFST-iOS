@@ -181,7 +181,8 @@ struct SettingsView: View {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
-                    .cfstGlassPill(interactive: true)
+                    .cfstGlassPill(interactive: false)
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }
@@ -297,7 +298,8 @@ struct SettingsView: View {
                 .frame(width: 132)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .cfstGlassPill(interactive: true)
+                .cfstGlassPill(interactive: false)
+                .contentShape(Capsule())
         }
     }
 }
@@ -367,7 +369,8 @@ struct SegmentPickerView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .cfstGlassCard(cornerRadius: 14, tint: isSelected ? Color.cyan.opacity(0.22) : .clear, interactive: true)
+            .cfstGlassCard(cornerRadius: 14, tint: isSelected ? Color.cyan.opacity(0.22) : .clear, interactive: false)
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)
     }

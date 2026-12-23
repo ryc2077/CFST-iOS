@@ -121,8 +121,12 @@ extension View {
     }
 
     /// 玻璃胶囊（药丸、徽标、筛选芯片）
+    /// 注意：`interactive: true` 只用于“本身就是按钮”的独立玻璃视图（这种视图别放进 Button label）。
+    /// 需要按钮时请直接用原生 `.cfstGlassButton` / `.cfstProminentButton`；
+    /// 放在 Button label 里的玻璃背景请保持 `interactive: false`，否则 iOS 26 上
+    /// 交互式玻璃自带的手势会抢走点击，按钮点不动。
     @ViewBuilder
-    func cfstGlassPill(tint: Color = .clear, interactive: Bool = true) -> some View {
+    func cfstGlassPill(tint: Color = .clear, interactive: Bool = false) -> some View {
         let shape = Capsule()
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
@@ -148,8 +152,9 @@ extension View {
     }
 
     /// 玻璃圆形按钮底（图标按钮）
+    /// 同 `cfstGlassPill`：默认非交互，避免在 Button label 内抢走点击。
     @ViewBuilder
-    func cfstGlassCircle(tint: Color = .clear, interactive: Bool = true) -> some View {
+    func cfstGlassCircle(tint: Color = .clear, interactive: Bool = false) -> some View {
         let shape = Circle()
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
