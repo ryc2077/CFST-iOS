@@ -7,13 +7,18 @@ on:
 
 jobs:
   build-ios:
-    runs-on: macos-15
+    # macos-26 ships Xcode 26 by default (iOS 26 SDK) so we can compile native
+    # iOS 26 Liquid Glass APIs (#if compiler(>=6.2) / if #available(iOS 26.0, *))
+    # while keeping the deployment target at iOS 12.0.
+    runs-on: macos-26
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Show Xcode version
-        run: xcodebuild -version
+      - name: Show Xcode version and iOS SDK
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
 
       - name: Install XcodeGen
         run: brew install xcodegen
