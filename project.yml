@@ -2,16 +2,18 @@ name: CFSTiOS
 options:
   bundleIdPrefix: com.cfst
   deploymentTarget:
-    iOS: "16.0"
-  xcodeVersion: "15.4"
+    iOS: "12.0"
   generateEmptyDirectories: true
 
 settings:
   base:
-    SWIFT_VERSION: "5.9"
-    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "12.0"
     TARGETED_DEVICE_FAMILY: "1,2"
     ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+    # Xcode 26 warns (and some newer toolchains error) when the deployment target
+    # is below the SDK's documented floor. Keep iOS 12.0 as the real minimum.
+    __DIAGNOSE_INVALID_DEPLOYMENT_TARGET_AS_ERROR: "NO"
 
 targets:
   CFSTiOS:
@@ -27,12 +29,14 @@ targets:
         PRODUCT_NAME: CFSTiOS
         INFOPLIST_FILE: CFSTiOS/Info.plist
         GENERATE_INFOPLIST_FILE: NO
-        MARKETING_VERSION: "1.1.0"
-        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "1.2.0"
+        CURRENT_PROJECT_VERSION: "2"
         ASSETCATALOG_COMPILER_APPICON_NAME: ""
         SWIFT_EMIT_LOC_STRINGS: NO
         DEVELOPMENT_TEAM: ""
         CODE_SIGN_STYLE: Automatic
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks"
+        SWIFT_OPTIMIZATION_LEVEL: "-O"
     info:
       path: CFSTiOS/Info.plist
       properties:
@@ -49,8 +53,7 @@ targets:
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         NSLocalNetworkUsageDescription: 用于检测网络连接并执行 Cloudflare IP 测速。
-        UIApplicationSceneManifest:
-          UIApplicationSupportsMultipleScenes: false
+        UILaunchStoryboardName: LaunchScreen
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

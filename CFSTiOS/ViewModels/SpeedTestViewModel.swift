@@ -1,657 +1,130 @@
-import Foundation
 import SwiftUI
 import UIKit
+import Combine
 
-/// 历史测速批次
-struct HistoryBatch: Identifiable, Codable {
-    var id: UUID = UUID()
-    let timestamp: TimeInterval
-    let results: [SpeedTestResult]
-
-    var formattedDate: String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        return formatter.string(from: Date(timeIntervalSince1970: timestamp))
-    }
-
-    var bestResult: SpeedTestResult? {
-        results.first
-    }
-}
-
-/// 测速主 ViewModel：全量配置持久化、官方 IP 更新、国家筛选、排序、历史记录与 CSV 导出
-@MainActor
+/// 测速主 ViewModel（iOS 16.0+ SwiftUI 界面）。
+/// 真实状态、持久化与测速引擎都在 iOS 12.0+ 的 SpeedTestStore 中。
+@available(iOS 16.0, *)
 final class SpeedTestViewModel: ObservableObject {
-    private let engine = SpeedTestEngine()
-    private var testTask: Task<Void, Never>?
+    let store: SpeedTestStore
 
-    // MARK: - 内置 Cloudflare IP 段（与 Android 版保持一致）
-
-    private let builtInIpv4Ranges = """
-    173.245.48.0/20
-    103.21.244.0/22
-    103.22.200.0/22
-    103.31.4.0/22
-    141.101.64.0/18
-    108.162.192.0/18
-    190.93.240.0/20
-    188.114.96.0/20
-    197.234.240.0/22
-    198.41.128.0/17
-    162.158.0.0/15
-    104.16.0.0/12
-    172.64.0.0/17
-    172.64.128.0/18
-    172.64.192.0/19
-    172.64.224.0/22
-    172.64.229.0/24
-    172.64.230.0/23
-    172.64.232.0/21
-    172.64.240.0/21
-    172.64.248.0/21
-    172.65.0.0/16
-    172.66.0.0/16
-    172.67.0.0/16
-    131.0.72.0/22
-    """
-
-    private let builtInIpv6Ranges = """
-    2400:cb00:2049::/48
-    2400:cb00:f00e::/48
-    2606:4700::/32
-    2606:4700:10::/48
-    2606:4700:130::/48
-    2606:4700:3000::/48
-    2606:4700:3001::/48
-    2606:4700:3002::/48
-    2606:4700:3003::/48
-    2606:4700:3004::/48
-    2606:4700:3005::/48
-    2606:4700:3006::/48
-    2606:4700:3007::/48
-    2606:4700:3008::/48
-    2606:4700:3009::/48
-    2606:4700:3010::/48
-    2606:4700:3011::/48
-    2606:4700:3012::/48
-    2606:4700:3013::/48
-    2606:4700:3014::/48
-    2606:4700:3015::/48
-    2606:4700:3016::/48
-    2606:4700:3017::/48
-    2606:4700:3018::/48
-    2606:4700:3019::/48
-    2606:4700:3020::/48
-    2606:4700:3021::/48
-    2606:4700:3022::/48
-    2606:4700:3023::/48
-    2606:4700:3024::/48
-    2606:4700:3025::/48
-    2606:4700:3026::/48
-    2606:4700:3027::/48
-    2606:4700:3028::/48
-    2606:4700:3029::/48
-    2606:4700:3030::/48
-    2606:4700:3031::/48
-    2606:4700:3032::/48
-    2606:4700:3033::/48
-    2606:4700:3034::/48
-    2606:4700:3035::/48
-    2606:4700:3036::/48
-    2606:4700:3037::/48
-    2606:4700:3038::/48
-    2606:4700:3039::/48
-    2606:4700:a0::/48
-    2606:4700:a1::/48
-    2606:4700:a8::/48
-    2606:4700:a9::/48
-    2606:4700:a::/48
-    2606:4700:b::/48
-    2606:4700:c::/48
-    2606:4700:d0::/48
-    2606:4700:d1::/48
-    2606:4700:d::/48
-    2606:4700:e0::/48
-    2606:4700:e1::/48
-    2606:4700:e2::/48
-    2606:4700:e3::/48
-    2606:4700:e4::/48
-    2606:4700:e5::/48
-    2606:4700:e6::/48
-    2606:4700:e7::/48
-    2606:4700:e::/48
-    2606:4700:f1::/48
-    2606:4700:f2::/48
-    2606:4700:f3::/48
-    2606:4700:f4::/48
-    2606:4700:f5::/48
-    2606:4700:f::/48
-    2803:f800:50::/48
-    2803:f800:51::/48
-    2a06:98c1:3100::/48
-    2a06:98c1:3101::/48
-    2a06:98c1:3102::/48
-    2a06:98c1:3103::/48
-    2a06:98c1:3104::/48
-    2a06:98c1:3105::/48
-    2a06:98c1:3106::/48
-    2a06:98c1:3107::/48
-    2a06:98c1:3108::/48
-    2a06:98c1:3109::/48
-    2a06:98c1:310a::/48
-    2a06:98c1:310b::/48
-    2a06:98c1:310c::/48
-    2a06:98c1:310d::/48
-    2a06:98c1:310e::/48
-    2a06:98c1:310f::/48
-    2a06:98c1:3120::/48
-    2a06:98c1:3121::/48
-    2a06:98c1:3122::/48
-    2a06:98c1:3123::/48
-    2a06:98c1:3200::/48
-    2a06:98c1:50::/48
-    2a06:98c1:51::/48
-    2a06:98c1:54::/48
-    2a06:98c1:58::/48
-    """
-
-    private enum Keys {
-        static let testCount = "pref_test_count"
-        static let pingCount = "pref_ping_count"
-        static let maxConcurrentPings = "pref_max_concurrent_pings"
-        static let enableDownloadTest = "pref_enable_download_test"
-        static let downloadTestCount = "pref_download_test_count"
-        static let downloadDuration = "pref_download_duration"
-        static let speedLimit = "pref_speed_limit"
-        static let latencyLimit = "pref_latency_limit"
-        static let useIpv6 = "pref_use_ipv6"
-        static let enableTargetProbe = "pref_enable_target_probe"
-        static let targetDomain = "pref_target_domain"
-        static let targetWsPath = "pref_target_ws_path"
-        static let targetCountryCode = "pref_target_country_code"
-        static let sortByLatency = "pref_sort_by_latency"
-        static let useSpecifiedSegments = "pref_use_specified_segments"
-        static let selectedSegments = "pref_selected_segments"
-        static let ipv4File = "ipv4_file_content"
-        static let ipv6File = "ipv6_file_content"
-        static let ipv4UpdatedAt = "ipv4_update_time"
-        static let ipv6UpdatedAt = "ipv6_update_time"
-        static let history = "history_records_v1"
-    }
-
-    private let cloudflareIpv4URL = URL(string: "https://www.cloudflare.com/ips-v4")!
-    private let cloudflareIpv6URL = URL(string: "https://www.cloudflare.com/ips-v6")!
-    private let defaults = UserDefaults.standard
-
-    // MARK: - UI 状态
-
-    @Published var isTesting = false
-    @Published var progressCurrent = 0
-    @Published var progressTotal = 100
-    @Published var currentIp = ""
-    @Published var statusMessage = "就绪，点击「开始测速」"
-    @Published var toastMessage: String?
-
-    @Published var results: [SpeedTestResult] = []
-    @Published var historyBatches: [HistoryBatch] = []
-
-    /// 结果页即时国家筛选（空字符串 = 不限国家）
-    @Published var resultFilterCountryCode: String = CountryFilterOption.anyCode
-
-    @Published var isUpdatingIpList = false
-    @Published var lastIpUpdateText: String = "内置默认列表"
-
-    // MARK: - 持久化配置
-
-    @Published var testCount: Int = 100 { didSet { defaults.set(testCount, forKey: Keys.testCount) } }
-    @Published var pingCount: Int = 3 { didSet { defaults.set(pingCount, forKey: Keys.pingCount) } }
-    @Published var maxConcurrentPings: Int = 8 { didSet { defaults.set(maxConcurrentPings, forKey: Keys.maxConcurrentPings) } }
-    @Published var enableDownloadTest: Bool = true { didSet { defaults.set(enableDownloadTest, forKey: Keys.enableDownloadTest) } }
-    @Published var downloadTestCount: Int = 20 { didSet { defaults.set(downloadTestCount, forKey: Keys.downloadTestCount) } }
-    @Published var downloadDuration: Int = 10 { didSet { defaults.set(downloadDuration, forKey: Keys.downloadDuration) } }
-    @Published var speedLimit: Double = 0.0 { didSet { defaults.set(speedLimit, forKey: Keys.speedLimit) } }
-    @Published var latencyLimit: Double = 0.0 { didSet { defaults.set(latencyLimit, forKey: Keys.latencyLimit) } }
-
-    @Published var useIpv6: Bool = false {
-        didSet {
-            defaults.set(useIpv6, forKey: Keys.useIpv6)
-            refreshAvailableSegments()
+    init(store: SpeedTestStore = SpeedTestStore()) {
+        self.store = store
+        store.onChange = { [weak self] in
+            self?.objectWillChange.send()
         }
     }
 
-    @Published var useSpecifiedIpSegments: Bool = false {
-        didSet { defaults.set(useSpecifiedIpSegments, forKey: Keys.useSpecifiedSegments) }
-    }
-    @Published var availableIpSegments: [String] = []
-    @Published var selectedSpecifiedIpSegments: Set<String> = [] {
-        didSet { defaults.set(Array(selectedSpecifiedIpSegments), forKey: Keys.selectedSegments) }
-    }
+    // MARK: - UI 状态（只读镜像）
 
-    @Published var sortByLatency: Bool = false {
-        didSet {
-            defaults.set(sortByLatency, forKey: Keys.sortByLatency)
-            applySorting()
-        }
-    }
+    var isTesting: Bool { store.isTesting }
+    var progressCurrent: Int { store.progressCurrent }
+    var progressTotal: Int { store.progressTotal }
+    var currentIp: String { store.currentIp }
+    var statusMessage: String { store.statusMessage }
+    var toastMessage: String? { store.toastMessage }
+    var results: [SpeedTestResult] { store.results }
+    var historyBatches: [HistoryBatch] { store.historyBatches }
+    var isUpdatingIpList: Bool { store.isUpdatingIpList }
+    var lastIpUpdateText: String { store.lastIpUpdateText }
+    var availableIpSegments: [String] { store.availableIpSegments }
 
-    @Published var enableTargetProbe: Bool = false {
-        didSet { defaults.set(enableTargetProbe, forKey: Keys.enableTargetProbe) }
-    }
-    @Published var targetDomain: String = "" {
-        didSet { defaults.set(targetDomain, forKey: Keys.targetDomain) }
-    }
-    @Published var targetWsPath: String = "" {
-        didSet { defaults.set(targetWsPath, forKey: Keys.targetWsPath) }
-    }
-
-    /// 测速前目标国家筛选（空字符串 = 不限国家）
-    @Published var targetCountryCode: String = CountryFilterOption.anyCode {
-        didSet { defaults.set(targetCountryCode, forKey: Keys.targetCountryCode) }
-    }
-
-    // MARK: - 计算属性
-
-    /// 当前结果中出现的所有国家/地区统计（供结果页芯片筛选栏使用）
     var availableResultCountries: [(option: CountryFilterOption, count: Int)] {
-        var counts: [String: Int] = [:]
-        for item in results {
-            counts[item.countryCode, default: 0] += 1
-        }
-        return counts
-            .map { code, count in
-                (
-                    option: CountryFilterOption(
-                        code: code,
-                        name: ColoCountryMapper.countryName(for: code),
-                        flag: ColoCountryMapper.flagEmoji(for: code)
-                    ),
-                    count: count
-                )
-            }
-            .sorted { lhs, rhs in
-                if lhs.count != rhs.count { return lhs.count > rhs.count }
-                return lhs.option.code < rhs.option.code
-            }
+        store.availableResultCountries
+    }
+    var filteredResults: [SpeedTestResult] { store.filteredResults }
+    var targetCountryOption: CountryFilterOption { store.targetCountryOption }
+    var isWsProbeActive: Bool { store.isWsProbeActive }
+    var isDomainProbeActive: Bool { store.isDomainProbeActive }
+    var progressFraction: Double { store.progressFraction }
+
+    // MARK: - 持久化配置（双向）
+
+    var resultFilterCountryCode: String {
+        get { store.resultFilterCountryCode }
+        set { store.resultFilterCountryCode = newValue }
+    }
+    var testCount: Int {
+        get { store.testCount }
+        set { store.testCount = newValue }
+    }
+    var pingCount: Int {
+        get { store.pingCount }
+        set { store.pingCount = newValue }
+    }
+    var maxConcurrentPings: Int {
+        get { store.maxConcurrentPings }
+        set { store.maxConcurrentPings = newValue }
+    }
+    var enableDownloadTest: Bool {
+        get { store.enableDownloadTest }
+        set { store.enableDownloadTest = newValue }
+    }
+    var downloadTestCount: Int {
+        get { store.downloadTestCount }
+        set { store.downloadTestCount = newValue }
+    }
+    var downloadDuration: Int {
+        get { store.downloadDuration }
+        set { store.downloadDuration = newValue }
+    }
+    var speedLimit: Double {
+        get { store.speedLimit }
+        set { store.speedLimit = newValue }
+    }
+    var latencyLimit: Double {
+        get { store.latencyLimit }
+        set { store.latencyLimit = newValue }
+    }
+    var port: Int {
+        get { store.port }
+        set { store.port = newValue }
+    }
+    var useIpv6: Bool {
+        get { store.useIpv6 }
+        set { store.useIpv6 = newValue }
+    }
+    var useSpecifiedIpSegments: Bool {
+        get { store.useSpecifiedIpSegments }
+        set { store.useSpecifiedIpSegments = newValue }
+    }
+    var selectedSpecifiedIpSegments: Set<String> {
+        get { store.selectedSpecifiedIpSegments }
+        set { store.selectedSpecifiedIpSegments = newValue }
+    }
+    var sortByLatency: Bool {
+        get { store.sortByLatency }
+        set { store.sortByLatency = newValue }
+    }
+    var enableTargetProbe: Bool {
+        get { store.enableTargetProbe }
+        set { store.enableTargetProbe = newValue }
+    }
+    var targetDomain: String {
+        get { store.targetDomain }
+        set { store.targetDomain = newValue }
+    }
+    var targetWsPath: String {
+        get { store.targetWsPath }
+        set { store.targetWsPath = newValue }
+    }
+    var targetCountryCode: String {
+        get { store.targetCountryCode }
+        set { store.targetCountryCode = newValue }
     }
 
-    /// 经过结果页国家筛选与排序后的展示列表
-    var filteredResults: [SpeedTestResult] {
-        let base: [SpeedTestResult]
-        if resultFilterCountryCode.isEmpty {
-            base = results
-        } else {
-            base = results.filter { $0.countryCode == resultFilterCountryCode }
-        }
-        if sortByLatency {
-            return base.sorted { lhs, rhs in
-                if lhs.avgLatency != rhs.avgLatency { return lhs.avgLatency < rhs.avgLatency }
-                return lhs.downloadSpeed > rhs.downloadSpeed
-            }
-        } else {
-            return base.sorted { lhs, rhs in
-                if lhs.downloadSpeed != rhs.downloadSpeed { return lhs.downloadSpeed > rhs.downloadSpeed }
-                return lhs.avgLatency < rhs.avgLatency
-            }
-        }
-    }
+    // MARK: - 动作
 
-    var targetCountryOption: CountryFilterOption {
-        if targetCountryCode.isEmpty { return .any }
-        return CountryFilterOption(
-            code: targetCountryCode,
-            name: ColoCountryMapper.countryName(for: targetCountryCode),
-            flag: ColoCountryMapper.flagEmoji(for: targetCountryCode)
-        )
-    }
-
-    var isWsProbeActive: Bool {
-        enableTargetProbe &&
-            !DomainProber.cleanDomain(targetDomain).isEmpty &&
-            !targetWsPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    var isDomainProbeActive: Bool {
-        enableTargetProbe && !DomainProber.cleanDomain(targetDomain).isEmpty
-    }
-
-    var progressFraction: Double {
-        guard progressTotal > 0 else { return 0 }
-        return min(1.0, max(0.0, Double(progressCurrent) / Double(progressTotal)))
-    }
-
-    // MARK: - Init
-
-    init() {
-        loadPreferences()
-        loadHistory()
-        refreshAvailableSegments()
-    }
-
-    private func loadPreferences() {
-        if defaults.object(forKey: Keys.testCount) != nil {
-            testCount = defaults.integer(forKey: Keys.testCount)
-        }
-        if defaults.object(forKey: Keys.pingCount) != nil {
-            pingCount = max(1, defaults.integer(forKey: Keys.pingCount))
-        }
-        if defaults.object(forKey: Keys.maxConcurrentPings) != nil {
-            maxConcurrentPings = max(1, defaults.integer(forKey: Keys.maxConcurrentPings))
-        }
-        if defaults.object(forKey: Keys.enableDownloadTest) != nil {
-            enableDownloadTest = defaults.bool(forKey: Keys.enableDownloadTest)
-        }
-        if defaults.object(forKey: Keys.downloadTestCount) != nil {
-            downloadTestCount = max(1, defaults.integer(forKey: Keys.downloadTestCount))
-        }
-        if defaults.object(forKey: Keys.downloadDuration) != nil {
-            downloadDuration = max(1, defaults.integer(forKey: Keys.downloadDuration))
-        }
-        if defaults.object(forKey: Keys.speedLimit) != nil {
-            speedLimit = defaults.double(forKey: Keys.speedLimit)
-        }
-        if defaults.object(forKey: Keys.latencyLimit) != nil {
-            latencyLimit = defaults.double(forKey: Keys.latencyLimit)
-        }
-        useIpv6 = defaults.bool(forKey: Keys.useIpv6)
-        enableTargetProbe = defaults.bool(forKey: Keys.enableTargetProbe)
-        targetDomain = defaults.string(forKey: Keys.targetDomain) ?? ""
-        targetWsPath = defaults.string(forKey: Keys.targetWsPath) ?? ""
-        targetCountryCode = defaults.string(forKey: Keys.targetCountryCode) ?? CountryFilterOption.anyCode
-        sortByLatency = defaults.bool(forKey: Keys.sortByLatency)
-        useSpecifiedIpSegments = defaults.bool(forKey: Keys.useSpecifiedSegments)
-        if let savedSegs = defaults.stringArray(forKey: Keys.selectedSegments) {
-            selectedSpecifiedIpSegments = Set(savedSegs)
-        }
-    }
-
-    func resetDefaults() {
-        testCount = 100
-        pingCount = 3
-        maxConcurrentPings = 8
-        enableDownloadTest = true
-        downloadTestCount = 20
-        downloadDuration = 10
-        speedLimit = 0.0
-        latencyLimit = 0.0
-        useIpv6 = false
-        useSpecifiedIpSegments = false
-        selectedSpecifiedIpSegments = []
-        enableTargetProbe = false
-        targetDomain = ""
-        targetWsPath = ""
-        targetCountryCode = CountryFilterOption.anyCode
-        resultFilterCountryCode = CountryFilterOption.anyCode
-        sortByLatency = false
-        showToast("已恢复默认推荐设置")
-    }
-
-    // MARK: - IP 列表管理
-
-    private func currentRawIpText() -> String {
-        if useIpv6 {
-            return defaults.string(forKey: Keys.ipv6File) ?? builtInIpv6Ranges
-        } else {
-            return defaults.string(forKey: Keys.ipv4File) ?? builtInIpv4Ranges
-        }
-    }
-
-    func refreshAvailableSegments() {
-        let raw = currentRawIpText()
-        let segs = raw
-            .components(separatedBy: .newlines)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty && !$0.hasPrefix("#") }
-        availableIpSegments = segs
-
-        let updateKey = useIpv6 ? Keys.ipv6UpdatedAt : Keys.ipv4UpdatedAt
-        if let savedTime = defaults.string(forKey: updateKey), !savedTime.isEmpty {
-            lastIpUpdateText = "更新于 \(savedTime)"
-        } else {
-            lastIpUpdateText = "内置默认列表 (\(segs.count) 段)"
-        }
-    }
-
-    private func activeIpRanges() -> [IpRangeParser.IpRange] {
-        let raw = currentRawIpText()
-        if useSpecifiedIpSegments && !selectedSpecifiedIpSegments.isEmpty {
-            let validSelected = availableIpSegments.filter { selectedSpecifiedIpSegments.contains($0) }
-            if !validSelected.isEmpty {
-                return IpRangeParser.parseIpFile(validSelected.joined(separator: "\n"))
-            }
-        }
-        return IpRangeParser.parseIpFile(raw)
-    }
-
-    func updateOfficialIpRanges() {
-        guard !isUpdatingIpList else { return }
-        isUpdatingIpList = true
-        let targetURL = useIpv6 ? cloudflareIpv6URL : cloudflareIpv4URL
-        let key = useIpv6 ? Keys.ipv6File : Keys.ipv4File
-        let timeKey = useIpv6 ? Keys.ipv6UpdatedAt : Keys.ipv4UpdatedAt
-        let label = useIpv6 ? "IPv6" : "IPv4"
-
-        Task {
-            defer { isUpdatingIpList = false }
-            do {
-                let (data, response) = try await URLSession.shared.data(from: targetURL)
-                guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
-                      let text = String(data: data, encoding: .utf8) else {
-                    showToast("更新 \(label) 网段失败：响应异常")
-                    return
-                }
-                let parsed = IpRangeParser.parseIpFile(text)
-                guard !parsed.isEmpty else {
-                    showToast("更新 \(label) 网段失败：内容为空")
-                    return
-                }
-                defaults.set(text, forKey: key)
-                let formatter = DateFormatter()
-                formatter.dateFormat = "MM-dd HH:mm"
-                defaults.set(formatter.string(from: Date()), forKey: timeKey)
-                refreshAvailableSegments()
-                showToast("已更新 \(label) 官方网段（\(parsed.count) 段）")
-            } catch {
-                showToast("更新失败：\(error.localizedDescription)")
-            }
-        }
-    }
-
-    // MARK: - 测速控制
-
-    func startSpeedTest() {
-        guard !isTesting else { return }
-
-        let ranges = activeIpRanges()
-        guard !ranges.isEmpty else {
-            showToast("当前没有可用的 IP 网段")
-            return
-        }
-
-        isTesting = true
-        results = []
-        resultFilterCountryCode = CountryFilterOption.anyCode
-        progressCurrent = 0
-        progressTotal = testCount
-        currentIp = ""
-        statusMessage = "正在初始化测速..."
-
-        let config = SpeedTestEngine.TestConfig(
-            testCount: max(1, testCount),
-            pingCount: max(1, pingCount),
-            pingTimeout: 1000,
-            enableDownloadTest: enableDownloadTest,
-            downloadDurationMs: max(1, downloadDuration) * 1000,
-            speedLimit: speedLimit,
-            latencyLimit: latencyLimit,
-            port: 443,
-            downloadTestCount: max(1, downloadTestCount),
-            maxConcurrentDownloads: 5,
-            maxConcurrentPings: max(1, maxConcurrentPings),
-            enableTargetProbe: enableTargetProbe,
-            targetDomain: targetDomain,
-            targetWsPath: targetWsPath,
-            targetCountryCode: targetCountryCode
-        )
-
-        testTask = Task {
-            await engine.startTest(
-                ipRanges: ranges,
-                config: config,
-                onProgress: { [weak self] progress in
-                    Task { @MainActor in
-                        guard let self else { return }
-                        self.progressCurrent = progress.current
-                        self.progressTotal = progress.total
-                        self.currentIp = progress.currentIp
-                        self.statusMessage = progress.status
-                    }
-                },
-                onResult: { [weak self] result in
-                    Task { @MainActor in
-                        guard let self else { return }
-                        self.results.append(result)
-                        self.applySorting()
-                    }
-                },
-                onComplete: { [weak self] finalResults, errorMessage in
-                    Task { @MainActor in
-                        guard let self else { return }
-                        self.isTesting = false
-                        if !finalResults.isEmpty {
-                            self.results = finalResults
-                            self.applySorting()
-                            self.saveHistoryBatch(self.results)
-                            let suffix = self.targetCountryCode.isEmpty
-                                ? ""
-                                : "（已筛选 \(self.targetCountryOption.displayLabel)）"
-                            self.statusMessage = "测速完成，共 \(finalResults.count) 个有效节点\(suffix)"
-                            self.currentIp = self.results.first?.ipAddress ?? ""
-                        } else if let errorMessage {
-                            self.statusMessage = errorMessage
-                            self.currentIp = ""
-                        } else {
-                            self.statusMessage = "测速已停止或未找到符合条件的 IP"
-                            self.currentIp = ""
-                        }
-                    }
-                }
-            )
-        }
-    }
-
-    func stopSpeedTest() {
-        statusMessage = "正在停止测速..."
-        Task {
-            await engine.stop()
-            testTask?.cancel()
-        }
-    }
-
-    func clearResults() {
-        results = []
-        resultFilterCountryCode = CountryFilterOption.anyCode
-        progressCurrent = 0
-        currentIp = ""
-        statusMessage = "已清空结果"
-    }
-
-    func toggleSort() {
-        sortByLatency.toggle()
-    }
-
-    private func applySorting() {
-        if sortByLatency {
-            results.sort { lhs, rhs in
-                if lhs.avgLatency != rhs.avgLatency { return lhs.avgLatency < rhs.avgLatency }
-                return lhs.downloadSpeed > rhs.downloadSpeed
-            }
-        } else {
-            results.sort { lhs, rhs in
-                if lhs.downloadSpeed != rhs.downloadSpeed { return lhs.downloadSpeed > rhs.downloadSpeed }
-                return lhs.avgLatency < rhs.avgLatency
-            }
-        }
-    }
-
-    // MARK: - 剪贴板与 CSV 导出
-
-    func copyIp(_ ip: String) {
-        UIPasteboard.general.string = ip
-        showToast("已复制：\(ip)")
-    }
-
-    func copyBestIp() {
-        guard let best = filteredResults.first else {
-            showToast("暂无可复制的结果")
-            return
-        }
-        UIPasteboard.general.string = best.ipAddress
-        showToast("已复制最佳 IP：\(best.countryFlag) \(best.ipAddress)")
-    }
-
-    func exportCsvFile() -> URL? {
-        guard !filteredResults.isEmpty else { return nil }
-        var lines: [String] = [SpeedTestResult.csvHeader]
-        for item in filteredResults {
-            lines.append(item.toCsvString())
-        }
-        let csvContent = "\u{FEFF}" + lines.joined(separator: "\n")
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyyMMdd_HHmmss"
-        let fileName = "cfst_results_\(formatter.string(from: Date())).csv"
-        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
-        do {
-            try csvContent.write(to: tempURL, atomically: true, encoding: .utf8)
-            return tempURL
-        } catch {
-            showToast("导出 CSV 失败：\(error.localizedDescription)")
-            return nil
-        }
-    }
-
-    // MARK: - 历史记录
-
-    private func loadHistory() {
-        guard let data = defaults.data(forKey: Keys.history) else { return }
-        if let decoded = try? JSONDecoder().decode([HistoryBatch].self, from: data) {
-            historyBatches = decoded
-        }
-    }
-
-    private func saveHistoryBatch(_ batchResults: [SpeedTestResult]) {
-        guard !batchResults.isEmpty else { return }
-        let batch = HistoryBatch(timestamp: Date().timeIntervalSince1970, results: batchResults)
-        historyBatches.insert(batch, at: 0)
-        if historyBatches.count > 30 {
-            historyBatches = Array(historyBatches.prefix(30))
-        }
-        if let encoded = try? JSONEncoder().encode(historyBatches) {
-            defaults.set(encoded, forKey: Keys.history)
-        }
-    }
-
-    func clearHistory() {
-        historyBatches = []
-        defaults.removeObject(forKey: Keys.history)
-        showToast("已清空历史记录")
-    }
-
-    func deleteHistoryBatch(_ batch: HistoryBatch) {
-        historyBatches.removeAll { $0.id == batch.id }
-        if let encoded = try? JSONEncoder().encode(historyBatches) {
-            defaults.set(encoded, forKey: Keys.history)
-        }
-    }
-
-    // MARK: - Toast
-
-    func showToast(_ message: String) {
-        toastMessage = message
-        Task {
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
-            if self.toastMessage == message {
-                self.toastMessage = nil
-            }
-        }
-    }
+    func startSpeedTest() { store.startSpeedTest() }
+    func stopSpeedTest() { store.stopSpeedTest() }
+    func clearResults() { store.clearResults() }
+    func toggleSort() { store.toggleSort() }
+    func copyIp(_ ip: String) { store.copyIp(ip) }
+    func copyBestIp() { store.copyBestIp() }
+    func exportCsvFile() -> URL? { store.exportCsvFile() }
+    func resetDefaults() { store.resetDefaults() }
+    func updateOfficialIpRanges() { store.updateOfficialIpRanges() }
+    func clearHistory() { store.clearHistory() }
+    func deleteHistoryBatch(_ batch: HistoryBatch) { store.deleteHistoryBatch(batch) }
+    func showToast(_ message: String) { store.showToast(message) }
 }

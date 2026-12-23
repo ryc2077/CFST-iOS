@@ -1,36 +1,7 @@
 import Foundation
 
-/// 并发信号量（Swift Concurrency 专用，避免阻塞线程池）
-actor AsyncSemaphore {
-    private var value: Int
-    private var waiters: [CheckedContinuation<Void, Never>] = []
-
-    init(value: Int) {
-        self.value = max(1, value)
-    }
-
-    func wait() async {
-        if value > 0 {
-            value -= 1
-            return
-        }
-        await withCheckedContinuation { continuation in
-            waiters.append(continuation)
-        }
-    }
-
-    func signal() {
-        if !waiters.isEmpty {
-            let next = waiters.removeFirst()
-            next.resume()
-        } else {
-            value += 1
-        }
-    }
-}
-
-/// 测速核心引擎
-actor SpeedTestEngine {
+/// 测速核心引擎（iOS 12.0+ 纯回调 + GCD 实现，无 Swift Concurrency 依赖）
+final class SpeedTestEngine {
     struct TestConfig {
         var testCount: Int = 100
         var pingCount: Int = 3
@@ -57,215 +28,438 @@ actor SpeedTestEngine {
         let status: String
     }
 
-    private var shouldStop = false
-    private var running = false
+    // MARK: - Internal helpers
+
+    private final class Counter {
+        private let lock = NSLock()
+        private var value = 0
+        func increment() -> Int {
+            lock.lock()
+            value += 1
+            let v = value
+            lock.unlock()
+            return v
+        }
+    }
+
+    private final class RunContext {
+        let lock = NSLock()
+        var results: [SpeedTestResult] = []
+        var coloCache: [String: String] = [:]
+        var finished = false
+    }
+
+    private final class ColoBox {
+        let lock = NSLock()
+        var colo: String = ""
+        func set(_ value: String) {
+            lock.lock(); colo = value; lock.unlock()
+        }
+        func get() -> String {
+            lock.lock(); defer { lock.unlock() }
+            return colo
+        }
+    }
+
+    private final class SpeedBox {
+        let lock = NSLock()
+        var speed: Double = 0.0
+        func set(_ value: Double) {
+            lock.lock(); speed = value; lock.unlock()
+        }
+        func get() -> Double {
+            lock.lock(); defer { lock.unlock() }
+            return speed
+        }
+    }
+
+    // MARK: - State
+
+    private let stateLock = NSLock()
+    private var shouldStopFlag = false
+    private var runningFlag = false
+
+    private let callbackQueue = DispatchQueue(label: "com.cfst.ios.engine.callbacks")
+    private let coordinatorQueue = DispatchQueue(label: "com.cfst.ios.engine.coordinator")
+    private let batchQueue = DispatchQueue(label: "com.cfst.ios.engine.batch", attributes: .concurrent)
+
+    var isRunning: Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return runningFlag
+    }
 
     func stop() {
-        shouldStop = true
+        stateLock.lock()
+        shouldStopFlag = true
+        stateLock.unlock()
     }
 
-    func isRunning() -> Bool {
-        running
+    private func isStopped() -> Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return shouldStopFlag
     }
+
+    private func deliver(_ block: @escaping () -> Void) {
+        callbackQueue.async(execute: block)
+    }
+
+    // MARK: - Public API
 
     func startTest(
         ipRanges: [IpRangeParser.IpRange],
         config: TestConfig,
-        onProgress: @escaping @Sendable (TestProgress) -> Void,
-        onResult: @escaping @Sendable (SpeedTestResult) -> Void,
-        onComplete: @escaping @Sendable ([SpeedTestResult], String?) -> Void
-    ) async {
-        guard !running else { return }
-        running = true
-        shouldStop = false
-
-        var collectedResults: [SpeedTestResult] = []
-        var errorMessage: String? = nil
-
-        defer {
-            running = false
-            let sorted = collectedResults.sorted()
-            onComplete(sorted, errorMessage)
-        }
-
-        // 1. 采样候选 IP
-        let candidates = collectCandidateIps(ipRanges: ipRanges, targetCount: config.testCount)
-        if candidates.isEmpty {
-            errorMessage = "没有可用的 IP 段，请检查设置或恢复默认 IP 列表"
+        onProgress: @escaping (TestProgress) -> Void,
+        onResult: @escaping (SpeedTestResult) -> Void,
+        onComplete: @escaping ([SpeedTestResult], String?) -> Void
+    ) {
+        stateLock.lock()
+        if runningFlag {
+            stateLock.unlock()
             return
         }
+        runningFlag = true
+        shouldStopFlag = false
+        stateLock.unlock()
 
-        // 2. 并发 TCP Ping
-        let pingResults = await pingCandidates(candidates: candidates, config: config, onProgress: onProgress)
-        if shouldStop { return }
+        let ctx = RunContext()
 
-        if pingResults.isEmpty {
-            let failCount = min(candidates.count, 50)
-            errorMessage = "网络不可达：连续 \(failCount) 次 Ping 失败，请检查网络或确认是否支持 IPv6"
-            return
+        coordinatorQueue.async { [weak self] in
+            guard let self = self else { return }
+
+            // 1. 采样候选 IP
+            let candidates = self.collectCandidateIps(ipRanges: ipRanges, targetCount: config.testCount)
+            if candidates.isEmpty {
+                self.complete(ctx, errorMessage: "没有可用的 IP 段，请检查设置或恢复默认 IP 列表", onComplete: onComplete)
+                return
+            }
+
+            // 2. 并发 TCP Ping
+            self.pingCandidates(
+                candidates: candidates,
+                config: config,
+                onProgress: onProgress
+            ) { pingResults in
+                if self.isStopped() {
+                    self.complete(ctx, errorMessage: nil, onComplete: onComplete)
+                    return
+                }
+                if pingResults.isEmpty {
+                    let failCount = min(candidates.count, 50)
+                    self.complete(
+                        ctx,
+                        errorMessage: "网络不可达：连续 \(failCount) 次 Ping 失败，请检查网络或确认是否支持 IPv6",
+                        onComplete: onComplete
+                    )
+                    return
+                }
+
+                // 3. 目标域名 / WebSocket 专属通道穿透校验（可选）
+                self.runTargetProbeIfNeeded(
+                    pingResults: pingResults,
+                    config: config,
+                    ctx: ctx,
+                    onProgress: onProgress
+                ) { qualified in
+                    if self.isStopped() {
+                        self.complete(ctx, errorMessage: nil, onComplete: onComplete)
+                        return
+                    }
+
+                    // 4. 按国家/地区预筛选（若选择了特定国家，而非“不限国家”）
+                    let targetCountry = config.targetCountryCode
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                        .uppercased()
+                    if !targetCountry.isEmpty {
+                        let flag = ColoCountryMapper.flagEmoji(for: targetCountry)
+                        let name = ColoCountryMapper.countryName(for: targetCountry)
+                        self.emitProgress(
+                            TestProgress(current: 0, total: qualified.count, currentIp: "\(flag) \(name)", status: "正在筛选 \(flag) \(name) 机房..."),
+                            onProgress: onProgress
+                        )
+
+                        self.filterByCountry(
+                            items: qualified,
+                            targetCountry: targetCountry,
+                            concurrency: config.maxConcurrentPings,
+                            onProgress: onProgress
+                        ) { filtered in
+                            if self.isStopped() {
+                                self.complete(ctx, errorMessage: nil, onComplete: onComplete)
+                                return
+                            }
+                            ctx.lock.lock()
+                            for entry in filtered {
+                                ctx.coloCache[entry.0] = entry.2
+                            }
+                            ctx.lock.unlock()
+
+                            let filteredPairs: [(String, TcpPingTest.PingResult)] = filtered.map { ($0.0, $0.1) }
+                            if filteredPairs.isEmpty {
+                                self.complete(
+                                    ctx,
+                                    errorMessage: "未筛出 \(flag) \(name) 机房节点，可尝试增大测试数量、切换指定网段或改选「🌐 不限国家」",
+                                    onComplete: onComplete
+                                )
+                                return
+                            }
+
+                            self.continueAfterCountryFilter(
+                                qualified: filteredPairs,
+                                config: config,
+                                ctx: ctx,
+                                onProgress: onProgress,
+                                onResult: onResult,
+                                onComplete: onComplete
+                            )
+                        }
+                    } else {
+                        self.continueAfterCountryFilter(
+                            qualified: qualified,
+                            config: config,
+                            ctx: ctx,
+                            onProgress: onProgress,
+                            onResult: onResult,
+                            onComplete: onComplete
+                        )
+                    }
+                }
+            }
         }
+    }
 
-        // 3. 目标域名 / WebSocket 专属通道穿透校验（可选）
-        var qualified: [(String, TcpPingTest.PingResult)]
-        if config.enableTargetProbe && !DomainProber.cleanDomain(config.targetDomain).isEmpty {
-            let cleanedDomain = DomainProber.cleanDomain(config.targetDomain)
+    // MARK: - Stages
+
+    private func runTargetProbeIfNeeded(
+        pingResults: [(String, TcpPingTest.PingResult)],
+        config: TestConfig,
+        ctx: RunContext,
+        onProgress: @escaping (TestProgress) -> Void,
+        completion: @escaping ([(String, TcpPingTest.PingResult)]) -> Void
+    ) {
+        let cleanedDomain = DomainProber.cleanDomain(config.targetDomain)
+        if config.enableTargetProbe && !cleanedDomain.isEmpty {
             let isWs = !config.targetWsPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             let label = isWs ? "专属通道穿透校验" : "自定义域名连通性校验"
+            emitProgress(
+                TestProgress(current: 0, total: pingResults.count, currentIp: cleanedDomain, status: "正在执行 \(label)..."),
+                onProgress: onProgress
+            )
 
-            onProgress(TestProgress(current: 0, total: pingResults.count, currentIp: cleanedDomain, status: "正在执行 \(label)..."))
-
-            qualified = await probeCandidates(
+            probeCandidates(
                 items: pingResults,
                 domain: cleanedDomain,
                 wsPath: config.targetWsPath,
                 port: config.port,
                 concurrency: config.maxConcurrentPings,
                 label: label,
-                onProgress: onProgress
+                onProgress: onProgress,
+                completion: completion
             )
-            if shouldStop { return }
         } else {
-            qualified = pingResults
+            completion(pingResults)
         }
+    }
 
-        // 4. 按国家/地区预筛选（若选择了特定国家，而非“不限国家”）
-        let targetCountry = config.targetCountryCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        var coloCache: [String: String] = [:]
-
-        if !targetCountry.isEmpty {
-            let flag = ColoCountryMapper.flagEmoji(for: targetCountry)
-            let name = ColoCountryMapper.countryName(for: targetCountry)
-            onProgress(TestProgress(current: 0, total: qualified.count, currentIp: "\(flag) \(name)", status: "正在筛选 \(flag) \(name) 机房..."))
-
-            let filtered = await filterByCountry(
-                items: qualified,
-                targetCountry: targetCountry,
-                concurrency: config.maxConcurrentPings,
-                onProgress: onProgress
-            )
-            if shouldStop { return }
-
-            for (ip, _, colo) in filtered {
-                coloCache[ip] = colo
-            }
-            qualified = filtered.map { ($0.0, $0.1) }
-
-            if qualified.isEmpty {
-                errorMessage = "未筛出 \(flag) \(name) 机房节点，可尝试增大测试数量、切换指定网段或改选「🌐 不限国家」"
-                return
-            }
-        }
-
+    private func continueAfterCountryFilter(
+        qualified: [(String, TcpPingTest.PingResult)],
+        config: TestConfig,
+        ctx: RunContext,
+        onProgress: @escaping (TestProgress) -> Void,
+        onResult: @escaping (SpeedTestResult) -> Void,
+        onComplete: @escaping ([SpeedTestResult], String?) -> Void
+    ) {
         // 5. 仅延迟模式（关闭下载测速）
         if !config.enableDownloadTest {
-            let semaphore = AsyncSemaphore(value: max(1, config.maxConcurrentPings))
             let total = qualified.count
-            let counter = ProgressCounter()
+            let counter = Counter()
 
-            await withTaskGroup(of: SpeedTestResult?.self) { group in
-                for (ip, pingResult) in qualified {
-                    if shouldStop { break }
-                    group.addTask { [coloCache] in
-                        await semaphore.wait()
-                        defer { Task { await semaphore.signal() } }
-                        if await self.isStopped() { return nil }
+            runConcurrently(items: qualified, limit: max(1, config.maxConcurrentPings), work: { pair, done in
+                if self.isStopped() { done(); return }
+                let ip = pair.0
+                let pingResult = pair.1
 
-                        let colo: String
-                        if let cached = coloCache[ip] {
-                            colo = cached
-                        } else {
-                            colo = await CloudflareTrace.getRegionCode(ip: ip)
-                        }
-
-                        let done = await counter.increment()
-                        onProgress(TestProgress(current: done, total: total, currentIp: ip, status: "正在识别机房地区 (\(done)/\(total))..."))
-
-                        return SpeedTestResult(
-                            ipAddress: ip,
-                            packetsSent: pingResult.sent,
-                            packetsReceived: pingResult.received,
-                            packetLoss: pingResult.packetLoss,
-                            avgLatency: pingResult.avgLatency,
-                            downloadSpeed: 0.0,
-                            regionCode: colo
-                        )
-                    }
-                }
-                for await item in group {
-                    if let result = item {
-                        collectedResults.append(result)
-                        onResult(result)
-                    }
-                }
-            }
-            return
-        }
-
-        // 6. 按延迟排序并选取前 downloadTestCount 个执行下载测速
-        let topCandidates = qualified
-            .sorted { $0.1.avgLatency < $1.1.avgLatency }
-            .prefix(max(1, config.downloadTestCount))
-        let downloadList = Array(topCandidates)
-        let totalDownloads = downloadList.count
-        let dlSemaphore = AsyncSemaphore(value: max(1, config.maxConcurrentDownloads))
-        let dlCounter = ProgressCounter()
-
-        if let first = downloadList.first {
-            onProgress(TestProgress(current: 0, total: totalDownloads, currentIp: first.0, status: "正在下载测速 (0/\(totalDownloads))..."))
-        }
-
-        await withTaskGroup(of: SpeedTestResult?.self) { group in
-            for (ip, pingResult) in downloadList {
-                if shouldStop { break }
-                let cachedColo = coloCache[ip]
-                group.addTask {
-                    await dlSemaphore.wait()
-                    defer { Task { await dlSemaphore.signal() } }
-                    if await self.isStopped() { return nil }
-
-                    async let coloTask: String = {
-                        if let cached = cachedColo { return cached }
-                        return await CloudflareTrace.getRegionCode(ip: ip)
-                    }()
-
-                    let speed = await DownloadTest.testDownloadSpeed(
-                        ip: ip,
-                        testDurationMs: config.downloadDurationMs
+                self.fetchColo(ip: ip, ctx: ctx) { colo in
+                    let step = counter.increment()
+                    self.emitProgress(
+                        TestProgress(current: step, total: total, currentIp: ip, status: "正在识别机房地区 (\(step)/\(total))..."),
+                        onProgress: onProgress
                     )
 
-                    let done = await dlCounter.increment()
-                    onProgress(TestProgress(current: done, total: totalDownloads, currentIp: ip, status: "正在下载测速 (\(done)/\(totalDownloads))..."))
-
-                    if config.speedLimit > 0 && speed < config.speedLimit {
-                        return nil
-                    }
-
-                    let colo = await coloTask
-                    return SpeedTestResult(
+                    let result = SpeedTestResult(
                         ipAddress: ip,
                         packetsSent: pingResult.sent,
                         packetsReceived: pingResult.received,
                         packetLoss: pingResult.packetLoss,
                         avgLatency: pingResult.avgLatency,
-                        downloadSpeed: speed,
+                        downloadSpeed: 0.0,
                         regionCode: colo
                     )
+                    self.addResult(result, to: ctx, onResult: onResult)
+                    done()
                 }
+            }, completion: {
+                self.complete(ctx, errorMessage: nil, onComplete: onComplete)
+            })
+            return
+        }
+
+        // 6. 按延迟排序并选取前 downloadTestCount 个执行下载测速
+        let sortedByLatency = qualified.sorted { $0.1.avgLatency < $1.1.avgLatency }
+        let downloadList = Array(sortedByLatency.prefix(max(1, config.downloadTestCount)))
+        let totalDownloads = downloadList.count
+        let dlCounter = Counter()
+
+        if let first = downloadList.first {
+            emitProgress(
+                TestProgress(current: 0, total: totalDownloads, currentIp: first.0, status: "正在下载测速 (0/\(totalDownloads))..."),
+                onProgress: onProgress
+            )
+        }
+
+        runConcurrently(items: downloadList, limit: max(1, config.maxConcurrentDownloads), work: { pair, done in
+            if self.isStopped() { done(); return }
+            let ip = pair.0
+            let pingResult = pair.1
+
+            let joinLock = NSLock()
+            var remaining = 2
+            let coloBox = ColoBox()
+            let speedBox = SpeedBox()
+
+            func join() {
+                joinLock.lock()
+                remaining -= 1
+                let allDone = remaining == 0
+                joinLock.unlock()
+                guard allDone else { return }
+
+                let step = dlCounter.increment()
+                self.emitProgress(
+                    TestProgress(current: step, total: totalDownloads, currentIp: ip, status: "正在下载测速 (\(step)/\(totalDownloads))..."),
+                    onProgress: onProgress
+                )
+
+                let speed = speedBox.get()
+                if config.speedLimit > 0 && speed < config.speedLimit {
+                    done()
+                    return
+                }
+
+                let result = SpeedTestResult(
+                    ipAddress: ip,
+                    packetsSent: pingResult.sent,
+                    packetsReceived: pingResult.received,
+                    packetLoss: pingResult.packetLoss,
+                    avgLatency: pingResult.avgLatency,
+                    downloadSpeed: speed,
+                    regionCode: coloBox.get()
+                )
+                self.addResult(result, to: ctx, onResult: onResult)
+                done()
             }
 
-            for await item in group {
-                if let result = item {
-                    collectedResults.append(result)
-                    onResult(result)
+            self.fetchColo(ip: ip, ctx: ctx) { colo in
+                coloBox.set(colo)
+                join()
+            }
+
+            DownloadTest.testDownloadSpeed(
+                ip: ip,
+                testDurationMs: config.downloadDurationMs,
+                isCancelled: { self.isStopped() }
+            ) { speed in
+                speedBox.set(speed)
+                join()
+            }
+        }, completion: {
+            self.complete(ctx, errorMessage: nil, onComplete: onComplete)
+        })
+    }
+
+    // MARK: - Batch helpers
+
+    /// 以受限并发数执行一组异步任务，每个任务完成后调用 done()，全部结束后在 coordinatorQueue 回调 completion
+    private func runConcurrently<T>(
+        items: [T],
+        limit: Int,
+        work: @escaping (T, @escaping () -> Void) -> Void,
+        completion: @escaping () -> Void
+    ) {
+        guard !items.isEmpty else {
+            completion()
+            return
+        }
+        let semaphore = DispatchSemaphore(value: max(1, limit))
+        let group = DispatchGroup()
+
+        for item in items {
+            group.enter()
+            batchQueue.async {
+                semaphore.wait()
+                if self.isStopped() {
+                    semaphore.signal()
+                    group.leave()
+                    return
+                }
+                work(item) {
+                    semaphore.signal()
+                    group.leave()
                 }
             }
         }
+
+        group.notify(queue: coordinatorQueue) {
+            completion()
+        }
     }
 
-    // MARK: - Helpers
+    private func fetchColo(ip: String, ctx: RunContext, completion: @escaping (String) -> Void) {
+        ctx.lock.lock()
+        let cached = ctx.coloCache[ip]
+        ctx.lock.unlock()
+        if let cached = cached, !cached.isEmpty {
+            completion(cached)
+            return
+        }
+        CloudflareTrace.getRegionCode(ip: ip) { colo in
+            ctx.lock.lock()
+            ctx.coloCache[ip] = colo
+            ctx.lock.unlock()
+            completion(colo)
+        }
+    }
 
-    private func isStopped() -> Bool {
-        shouldStop
+    private func emitProgress(_ progress: TestProgress, onProgress: @escaping (TestProgress) -> Void) {
+        deliver { onProgress(progress) }
+    }
+
+    private func addResult(_ result: SpeedTestResult, to ctx: RunContext, onResult: @escaping (SpeedTestResult) -> Void) {
+        ctx.lock.lock()
+        ctx.results.append(result)
+        ctx.lock.unlock()
+        deliver { onResult(result) }
+    }
+
+    private func complete(_ ctx: RunContext, errorMessage: String?, onComplete: @escaping ([SpeedTestResult], String?) -> Void) {
+        ctx.lock.lock()
+        if ctx.finished {
+            ctx.lock.unlock()
+            return
+        }
+        ctx.finished = true
+        let results = ctx.results
+        ctx.lock.unlock()
+
+        stateLock.lock()
+        runningFlag = false
+        stateLock.unlock()
+
+        let sorted = results.sorted()
+        deliver {
+            onComplete(sorted, errorMessage)
+        }
     }
 
     private func collectCandidateIps(ipRanges: [IpRangeParser.IpRange], targetCount: Int) -> [String] {
@@ -274,7 +468,7 @@ actor SpeedTestEngine {
         var attempts = 0
         let maxAttempts = max(targetCount * 20, 100)
 
-        while result.count < targetCount && !shouldStop && attempts < maxAttempts {
+        while result.count < targetCount && !isStopped() && attempts < maxAttempts {
             guard let ip = IpRangeParser.getRandomIp(from: ipRanges) else {
                 attempts += 1
                 continue
@@ -291,45 +485,39 @@ actor SpeedTestEngine {
     private func pingCandidates(
         candidates: [String],
         config: TestConfig,
-        onProgress: @escaping @Sendable (TestProgress) -> Void
-    ) async -> [(String, TcpPingTest.PingResult)] {
-        let semaphore = AsyncSemaphore(value: max(1, config.maxConcurrentPings))
-        let counter = ProgressCounter()
+        onProgress: @escaping (TestProgress) -> Void,
+        completion: @escaping ([(String, TcpPingTest.PingResult)]) -> Void
+    ) {
         let total = candidates.count
+        let counter = Counter()
+        let collectLock = NSLock()
         var passed: [(String, TcpPingTest.PingResult)] = []
 
-        await withTaskGroup(of: (String, TcpPingTest.PingResult)?.self) { group in
-            for ip in candidates {
-                if shouldStop { break }
-                group.addTask {
-                    await semaphore.wait()
-                    defer { Task { await semaphore.signal() } }
-                    if await self.isStopped() { return nil }
+        runConcurrently(items: candidates, limit: max(1, config.maxConcurrentPings), work: { ip, done in
+            let step = counter.increment()
+            self.emitProgress(
+                TestProgress(current: step, total: total, currentIp: ip, status: "正在 Ping 测试 (\(step)/\(total))..."),
+                onProgress: onProgress
+            )
 
-                    let step = await counter.increment()
-                    onProgress(TestProgress(current: step, total: total, currentIp: ip, status: "正在 Ping 测试 (\(step)/\(total))..."))
-
-                    let pingResult = await TcpPingTest.ping(
-                        ip: ip,
-                        port: config.port,
-                        count: config.pingCount,
-                        timeoutMs: config.pingTimeout
-                    )
-
-                    guard pingResult.received > 0 else { return nil }
-                    if config.latencyLimit > 0 && pingResult.avgLatency > config.latencyLimit {
-                        return nil
-                    }
-                    return (ip, pingResult)
+            TcpPingTest.ping(
+                ip: ip,
+                port: config.port,
+                count: config.pingCount,
+                timeoutMs: config.pingTimeout,
+                isCancelled: { self.isStopped() }
+            ) { pingResult in
+                if pingResult.received > 0 &&
+                    !(config.latencyLimit > 0 && pingResult.avgLatency > config.latencyLimit) {
+                    collectLock.lock()
+                    passed.append((ip, pingResult))
+                    collectLock.unlock()
                 }
+                done()
             }
-            for await item in group {
-                if let pair = item {
-                    passed.append(pair)
-                }
-            }
-        }
-        return passed
+        }, completion: {
+            completion(passed)
+        })
     }
 
     private func probeCandidates(
@@ -339,88 +527,71 @@ actor SpeedTestEngine {
         port: Int,
         concurrency: Int,
         label: String,
-        onProgress: @escaping @Sendable (TestProgress) -> Void
-    ) async -> [(String, TcpPingTest.PingResult)] {
-        let semaphore = AsyncSemaphore(value: max(1, concurrency))
-        let counter = ProgressCounter()
+        onProgress: @escaping (TestProgress) -> Void,
+        completion: @escaping ([(String, TcpPingTest.PingResult)]) -> Void
+    ) {
         let total = items.count
+        let counter = Counter()
         let isWs = !wsPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let collectLock = NSLock()
         var passed: [(String, TcpPingTest.PingResult)] = []
 
-        await withTaskGroup(of: (String, TcpPingTest.PingResult)?.self) { group in
-            for pair in items {
-                if shouldStop { break }
-                group.addTask {
-                    await semaphore.wait()
-                    defer { Task { await semaphore.signal() } }
-                    if await self.isStopped() { return nil }
-
-                    let ok: Bool
-                    if isWs {
-                        ok = await DomainProber.probeWebSocket(ip: pair.0, rawDomain: domain, rawPath: wsPath, port: port)
-                    } else {
-                        ok = await DomainProber.probeDomain(ip: pair.0, rawDomain: domain, port: port)
-                    }
-
-                    let done = await counter.increment()
-                    onProgress(TestProgress(current: done, total: total, currentIp: pair.0, status: "正在执行 \(label) (\(done)/\(total))..."))
-                    return ok ? pair : nil
-                }
-            }
-            for await item in group {
-                if let pair = item {
+        runConcurrently(items: items, limit: max(1, concurrency), work: { pair, done in
+            let ip = pair.0
+            let finishProbe: (Bool) -> Void = { ok in
+                let step = counter.increment()
+                self.emitProgress(
+                    TestProgress(current: step, total: total, currentIp: ip, status: "正在执行 \(label) (\(step)/\(total))..."),
+                    onProgress: onProgress
+                )
+                if ok {
+                    collectLock.lock()
                     passed.append(pair)
+                    collectLock.unlock()
                 }
+                done()
             }
-        }
-        return passed
+
+            if isWs {
+                DomainProber.probeWebSocket(ip: ip, rawDomain: domain, rawPath: wsPath, port: port, completion: finishProbe)
+            } else {
+                DomainProber.probeDomain(ip: ip, rawDomain: domain, port: port, completion: finishProbe)
+            }
+        }, completion: {
+            completion(passed)
+        })
     }
 
     private func filterByCountry(
         items: [(String, TcpPingTest.PingResult)],
         targetCountry: String,
         concurrency: Int,
-        onProgress: @escaping @Sendable (TestProgress) -> Void
-    ) async -> [(String, TcpPingTest.PingResult, String)] {
-        let semaphore = AsyncSemaphore(value: max(1, concurrency))
-        let counter = ProgressCounter()
+        onProgress: @escaping (TestProgress) -> Void,
+        completion: @escaping ([(String, TcpPingTest.PingResult, String)]) -> Void
+    ) {
         let total = items.count
+        let counter = Counter()
         let flag = ColoCountryMapper.flagEmoji(for: targetCountry)
         let name = ColoCountryMapper.countryName(for: targetCountry)
+        let collectLock = NSLock()
         var matched: [(String, TcpPingTest.PingResult, String)] = []
 
-        await withTaskGroup(of: (String, TcpPingTest.PingResult, String)?.self) { group in
-            for pair in items {
-                if shouldStop { break }
-                group.addTask {
-                    await semaphore.wait()
-                    defer { Task { await semaphore.signal() } }
-                    if await self.isStopped() { return nil }
-
-                    let colo = await CloudflareTrace.getRegionCode(ip: pair.0)
-                    let done = await counter.increment()
-                    onProgress(TestProgress(current: done, total: total, currentIp: pair.0, status: "正在筛选 \(flag) \(name) (\(done)/\(total))..."))
-
-                    guard ColoCountryMapper.matches(colo: colo, targetCountryCode: targetCountry) else {
-                        return nil
-                    }
-                    return (pair.0, pair.1, colo)
+        runConcurrently(items: items, limit: max(1, concurrency), work: { pair, done in
+            CloudflareTrace.getRegionCode(ip: pair.0) { colo in
+                let step = counter.increment()
+                self.emitProgress(
+                    TestProgress(current: step, total: total, currentIp: pair.0, status: "正在筛选 \(flag) \(name) (\(step)/\(total))..."),
+                    onProgress: onProgress
+                )
+                if ColoCountryMapper.matches(colo: colo, targetCountryCode: targetCountry) {
+                    collectLock.lock()
+                    matched.append((pair.0, pair.1, colo))
+                    collectLock.unlock()
                 }
+                done()
             }
-            for await item in group {
-                if let hit = item {
-                    matched.append(hit)
-                }
-            }
-        }
-        return matched
-    }
-}
-
-private actor ProgressCounter {
-    private var count = 0
-    func increment() -> Int {
-        count += 1
-        return count
+        }, completion: {
+            completion(matched)
+        })
     }
 }
