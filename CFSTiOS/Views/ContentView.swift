@@ -1,0 +1,450 @@
+import SwiftUI
+
+struct ContentView: View {
+    @EnvironmentObject private var vm: SpeedTestViewModel
+    @State private var showSettings = false
+    @State private var showHistory = false
+    @State private var shareURL: URL?
+    @State private var showShareSheet = false
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 12) {
+                statusCard
+                controlBar
+                if vm.isDomainProbeActive {
+                    probeBanner
+                }
+                resultToolbar
+                if !vm.results.isEmpty {
+                    resultCountryFilterBar
+                }
+                resultList
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 8)
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle("CFST 测速")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    HStack(spacing: 6) {
+                        badgeView(
+                            text: vm.useIpv6 ? "IPv6" : "IPv4",
+                            color: vm.useIpv6 ? .purple : .blue
+                        )
+                        if !vm.targetCountryCode.isEmpty {
+                            badgeView(
+                                text: vm.targetCountryOption.displayLabel,
+                                color: .teal
+                            )
+                        }
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    HStack(spacing: 14) {
+                        Button {
+                            showHistory = true
+                        } label: {
+                            Image(systemName: "clock.arrow.circlepath")
+                        }
+                        .accessibilityLabel("历史记录")
+
+                        Button {
+                            showSettings = true
+                        } label: {
+                            Image(systemName: "gearshape")
+                        }
+                        .accessibilityLabel("设置")
+                    }
+                }
+            }
+            .sheet(isPresented: $showSettings) {
+                SettingsView()
+                    .environmentObject(vm)
+            }
+            .sheet(isPresented: $showHistory) {
+                HistoryView()
+                    .environmentObject(vm)
+            }
+            .sheet(isPresented: $showShareSheet) {
+                if let url = shareURL {
+                    ActivityViewController(items: [url])
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if let toast = vm.toastMessage {
+                    Text(toast)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(Color.black.opacity(0.82), in: Capsule())
+                        .padding(.bottom, 24)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .animation(.easeInOut(duration: 0.2), value: vm.toastMessage)
+                }
+            }
+        }
+    }
+
+    // MARK: - 顶部定高状态卡（防止 IPv6 与长文案引发卡片抖动）
+
+    private var statusCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(vm.statusMessage)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                Text(vm.currentIp.isEmpty ? "目标节点：—" : "当前：\(vm.currentIp)")
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(height: 40, alignment: .center)
+
+            ProgressView(value: vm.progressFraction)
+                .progressViewStyle(.linear)
+                .tint(vm.isTesting ? .blue : .green)
+        }
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    // MARK: - 主控栏（开始/停止 + 国家预筛 + 复制最佳 + 清空）
+
+    private var controlBar: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                Button {
+                    if vm.isTesting {
+                        vm.stopSpeedTest()
+                    } else {
+                        vm.startSpeedTest()
+                    }
+                } label: {
+                    Label(
+                        vm.isTesting ? "停止测速" : "开始测速",
+                        systemImage: vm.isTesting ? "stop.fill" : "play.fill"
+                    )
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(vm.isTesting ? .red : .blue)
+
+                // 测速目标国家快捷选择器（默认“不限国家”）
+                Menu {
+                    Picker("测速目标国家", selection: $vm.targetCountryCode) {
+                        ForEach(ColoCountryMapper.selectableCountries) { option in
+                            Text(option.displayLabel).tag(option.code)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(vm.targetCountryOption.flag)
+                        Text(vm.targetCountryCode.isEmpty ? "不限国家" : vm.targetCountryOption.name)
+                            .font(.subheadline.weight(.medium))
+                            .lineLimit(1)
+                        Image(systemName: "chevron.down")
+                            .font(.caption2)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 12)
+                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .disabled(vm.isTesting)
+            }
+
+            HStack(spacing: 10) {
+                Button {
+                    vm.copyBestIp()
+                } label: {
+                    Label("复制最佳", systemImage: "doc.on.doc")
+                        .font(.subheadline.weight(.medium))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                }
+                .buttonStyle(.bordered)
+                .disabled(vm.filteredResults.isEmpty)
+
+                Button {
+                    vm.clearResults()
+                } label: {
+                    Label("清空结果", systemImage: "trash")
+                        .font(.subheadline.weight(.medium))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                }
+                .buttonStyle(.bordered)
+                .tint(.secondary)
+                .disabled(vm.results.isEmpty || vm.isTesting)
+            }
+        }
+    }
+
+    // MARK: - 穿透校验状态提示条
+
+    private var probeBanner: some View {
+        HStack(spacing: 8) {
+            Image(systemName: vm.isWsProbeActive ? "bolt.shield.fill" : "checkmark.shield.fill")
+                .foregroundStyle(vm.isWsProbeActive ? .purple : .blue)
+            Text(
+                vm.isWsProbeActive
+                    ? "专属通道穿透校验已开启（\(DomainProber.cleanDomain(vm.targetDomain))）"
+                    : "自定义域名连通性校验已开启（\(DomainProber.cleanDomain(vm.targetDomain))）"
+            )
+            .font(.caption)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            Spacer()
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(
+            (vm.isWsProbeActive ? Color.purple : Color.blue).opacity(0.12),
+            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+        )
+    }
+
+    // MARK: - 结果区排序与导出工具条
+
+    private var resultToolbar: some View {
+        HStack {
+            Text("结果 \(vm.filteredResults.count)/\(vm.results.count)")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            Spacer()
+
+            Button {
+                vm.toggleSort()
+            } label: {
+                Label(
+                    vm.sortByLatency ? "延迟优先" : "速度优先",
+                    systemImage: "arrow.up.arrow.down"
+                )
+                .font(.caption.weight(.semibold))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+
+            Button {
+                if let url = vm.exportCsvFile() {
+                    shareURL = url
+                    showShareSheet = true
+                }
+            } label: {
+                Label("导出 CSV", systemImage: "square.and.arrow.up")
+                    .font(.caption.weight(.semibold))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(vm.filteredResults.isEmpty)
+        }
+    }
+
+    // MARK: - 结果页国家筛选芯片栏（保留“不限国家”选项）
+
+    private var resultCountryFilterBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                countryChip(
+                    label: "🌐 不限国家 (\(vm.results.count))",
+                    isSelected: vm.resultFilterCountryCode.isEmpty
+                ) {
+                    vm.resultFilterCountryCode = CountryFilterOption.anyCode
+                }
+
+                ForEach(vm.availableResultCountries, id: \.option.code) { entry in
+                    countryChip(
+                        label: "\(entry.option.flag) \(entry.option.name) (\(entry.count))",
+                        isSelected: vm.resultFilterCountryCode == entry.option.code
+                    ) {
+                        vm.resultFilterCountryCode = entry.option.code
+                    }
+                }
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
+    private func countryChip(label: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label)
+                .font(.caption.weight(.medium))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(
+                    isSelected ? Color.accentColor : Color(.secondarySystemGroupedBackground),
+                    in: Capsule()
+                )
+                .foregroundStyle(isSelected ? .white : .primary)
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - 结果列表（弹性铺满剩余空间，显示国旗与 Colo）
+
+    private var resultList: some View {
+        Group {
+            if vm.filteredResults.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: vm.isTesting ? "antenna.radiowaves.left.and.right" : "speedometer")
+                        .font(.system(size: 38))
+                        .foregroundStyle(.secondary.opacity(0.6))
+                    Text(vm.isTesting ? "正在探测可用节点..." : (vm.results.isEmpty ? "暂无测速结果" : "当前国家筛选下无匹配节点"))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    if !vm.results.isEmpty && !vm.resultFilterCountryCode.isEmpty {
+                        Button("显示全部（不限国家）") {
+                            vm.resultFilterCountryCode = CountryFilterOption.anyCode
+                        }
+                        .font(.caption.weight(.semibold))
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.bottom, 40)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 10) {
+                        ForEach(Array(vm.filteredResults.enumerated()), id: \.element.id) { index, item in
+                            ResultRowView(rank: index + 1, result: item) {
+                                vm.copyIp(item.ipAddress)
+                            }
+                        }
+                    }
+                    .padding(.bottom, 20)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func badgeView(text: String, color: Color) -> some View {
+        Text(text)
+            .font(.caption2.weight(.semibold))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(color.opacity(0.15), in: Capsule())
+            .foregroundStyle(color)
+    }
+}
+
+// MARK: - 单条结果卡片（含国旗、国家名、机房三字码）
+
+struct ResultRowView: View {
+    let rank: Int
+    let result: SpeedTestResult
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            VStack(spacing: 8) {
+                HStack(alignment: .center, spacing: 8) {
+                    Text("#\(rank)")
+                        .font(.caption.weight(.bold).monospacedDigit())
+                        .foregroundStyle(rank <= 3 ? .white : .secondary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(
+                            rank <= 3 ? Color.blue : Color(.tertiarySystemFill),
+                            in: Capsule()
+                        )
+
+                    Text(result.ipAddress)
+                        .font(.subheadline.weight(.semibold).monospaced())
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+
+                    Spacer()
+
+                    // 国旗 + 机房地区码徽标
+                    HStack(spacing: 4) {
+                        Text(result.countryFlag)
+                            .font(.subheadline)
+                        Text(result.regionCode.isEmpty ? "N/A" : result.regionCode)
+                            .font(.caption.weight(.semibold).monospaced())
+                            .foregroundStyle(.primary)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color(.tertiarySystemFill), in: Capsule())
+                }
+
+                HStack {
+                    metricItem(
+                        title: "延迟",
+                        value: String(format: "%.1f ms", result.avgLatency),
+                        color: latencyColor(result.avgLatency)
+                    )
+                    Spacer()
+                    metricItem(
+                        title: "下载速度",
+                        value: String(format: "%.2f MB/s", result.downloadSpeed),
+                        color: speedColor(result.downloadSpeed)
+                    )
+                    Spacer()
+                    metricItem(
+                        title: "丢包率",
+                        value: String(format: "%.0f%%", result.packetLoss),
+                        color: result.packetLoss == 0 ? .green : .orange
+                    )
+                    Spacer()
+                    metricItem(
+                        title: "国家/地区",
+                        value: "\(result.countryFlag) \(result.countryName)",
+                        color: .secondary
+                    )
+                }
+            }
+            .padding(12)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func metricItem(title: String, value: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.caption.weight(.semibold).monospacedDigit())
+                .foregroundStyle(color)
+                .lineLimit(1)
+        }
+    }
+
+    private func latencyColor(_ ms: Double) -> Color {
+        if ms < 120 { return .green }
+        if ms < 220 { return .orange }
+        return .red
+    }
+
+    private func speedColor(_ speed: Double) -> Color {
+        if speed >= 10 { return .green }
+        if speed >= 3 { return .blue }
+        return .primary
+    }
+}
+
+// MARK: - iOS 分享弹窗包装器（用于 CSV 导出）
+
+struct ActivityViewController: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+}
