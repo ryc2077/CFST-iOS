@@ -34,18 +34,36 @@ struct ContentView: View {
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    HStack(spacing: 6) {
-                        badgeView(
-                            text: vm.ipMode.title,
-                            color: modeTint(vm.ipMode)
-                        )
-                        if !vm.targetCountryCode.isEmpty {
-                            badgeView(
-                                text: vm.targetCountryOption.displayLabel,
-                                color: .teal
-                            )
+                    // 左上角网络模式菜单：点击弹出原生下拉选择（IPv4 / IPv6 / 双栈）。
+                    // 标签保持纯文本 + 小圆点，不再叠加 cfstGlassPill——
+                    // iOS 26 导航栏本身已经给按钮套了一层液态玻璃胶囊，
+                    // 再嵌一层玻璃会出现“玻璃套玻璃”的双层圆框并挤压文字。
+                    Menu {
+                        Picker("网络模式", selection: $vm.ipMode) {
+                            ForEach(IPMode.allCases, id: \.rawValue) { mode in
+                                Text(mode.title).tag(mode)
+                            }
                         }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(modeTint(vm.ipMode))
+                                .frame(width: 7, height: 7)
+                            Text(vm.ipMode.title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                            Image(systemName: "chevron.down")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(.white.opacity(0.75))
+                        }
+                        .padding(.horizontal, 2)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .contentShape(Capsule())
                     }
+                    .disabled(vm.isTesting)
+                    .accessibilityLabel("网络模式 \(vm.ipMode.title)")
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     HStack(spacing: 12) {
@@ -108,6 +126,17 @@ struct ContentView: View {
                         .truncationMode(.tail)
                         .frame(maxWidth: .infinity, alignment: .leading)
 
+                    if !vm.targetCountryCode.isEmpty {
+                        Text(vm.targetCountryOption.displayLabel)
+                            .font(.caption2.weight(.bold))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .foregroundStyle(.white)
+                            .cfstGlassPill(tint: Color.teal.opacity(0.42), interactive: false)
+                    }
+
                     Text(vm.ipMode.title)
                         .font(.caption2.weight(.bold))
                         .padding(.horizontal, 8)
@@ -166,44 +195,7 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - 网络模式一键切换（IPv4 / IPv6 / 双栈）
-
-    private var ipModeSelector: some View {
-        GlassGroup(spacing: 6) {
-            HStack(spacing: 6) {
-                ForEach(IPMode.allCases, id: \.rawValue) { mode in
-                    ipModeButton(mode)
-                }
-            }
-        }
-    }
-
-    /// 原生液态玻璃按钮（选中的用 glassProminent 着色，其他用 glass）。
-    /// 不在 Button label 里再嵌 `.glassEffect(.interactive())`，否则 iOS 26 上点击会被内层玻璃手势吃掉。
-    @ViewBuilder
-    private func ipModeButton(_ mode: IPMode) -> some View {
-        let isSelected = vm.ipMode == mode
-        let button = Button {
-            withAnimation(.easeInOut(duration: 0.25)) {
-                vm.ipMode = mode
-            }
-        } label: {
-            Text(mode.title)
-                .font(.caption.weight(.semibold))
-                .lineLimit(1)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .contentShape(Capsule())
-        }
-        .disabled(vm.isTesting)
-        .accessibilityLabel("网络模式 \(mode.title)")
-
-        if isSelected {
-            button.cfstProminentButton(tint: modeTint(mode))
-        } else {
-            button.cfstGlassButton(tint: .white)
-        }
-    }
+    // MARK: - 网络模式配色（左上角菜单圆点 / 状态卡胶囊共用）
 
     private func modeTint(_ mode: IPMode) -> Color {
         switch mode {
@@ -261,8 +253,6 @@ struct ContentView: View {
                     .disabled(vm.isTesting)
                 }
             }
-
-            ipModeSelector
 
             GlassGroup(spacing: 10) {
                 HStack(spacing: 10) {
@@ -443,19 +433,6 @@ struct ContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func badgeView(text: String, color: Color) -> some View {
-        Text(text)
-            .font(.caption2.weight(.semibold))
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .foregroundStyle(.white)
-            .cfstGlassPill(tint: color.opacity(0.35), interactive: false)
-            // iOS 26 导航栏会给左侧项套一层玻璃，这里强制按单行理想宽度撑开水平胶囊，
-            // 避免 "IPv4" 被挤成窄圆圈后折行成 "IPv" / "4"。
-            .fixedSize(horizontal: true, vertical: false)
-    }
 }
 
 // MARK: - 单条结果卡片（玻璃卡片 + 玻璃排名/机房徽标）

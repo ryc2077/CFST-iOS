@@ -15,7 +15,7 @@ final class LegacyMainViewController: UIViewController, UITableViewDataSource, U
     private let progressView = UIProgressView(progressViewStyle: .default)
     private let progressTextLabel = UILabel()
     private let sortControl = UISegmentedControl(items: ["速度优先", "延迟优先"])
-    private let ipModeControl = UISegmentedControl(items: ["IPv4", "IPv6", "双栈"])
+    private lazy var ipModeItem = UIBarButtonItem(title: IPMode.ipv4.title, style: .plain, target: self, action: #selector(chooseIpMode))
     private let probeLabel = UILabel()
 
     private let controlStack = UIStackView()
@@ -81,8 +81,9 @@ final class LegacyMainViewController: UIViewController, UITableViewDataSource, U
     private func setupNavigation() {
         let historyItem = UIBarButtonItem(title: "历史", style: .plain, target: self, action: #selector(openHistory))
         let settingsItem = UIBarButtonItem(title: "设置", style: .plain, target: self, action: #selector(openSettings))
-        navigationItem.leftBarButtonItem = historyItem
-        navigationItem.rightBarButtonItem = settingsItem
+        // 左上角：当前网络模式按钮（点击弹出 IPv4 / IPv6 / 双栈 选择），与 SwiftUI 版左上角菜单对应
+        navigationItem.leftBarButtonItem = ipModeItem
+        navigationItem.rightBarButtonItems = [settingsItem, historyItem]
         navigationItem.backBarButtonItem = UIBarButtonItem(title: "返回", style: .plain, target: nil, action: nil)
     }
 
@@ -96,7 +97,6 @@ final class LegacyMainViewController: UIViewController, UITableViewDataSource, U
 
         setupStatusCard()
         setupControlRow()
-        setupModeRow()
         setupActionRow()
         setupResultHeader()
         setupFilterBar()
@@ -195,21 +195,6 @@ final class LegacyMainViewController: UIViewController, UITableViewDataSource, U
         controlStack.addArrangedSubview(startStopButton)
         controlStack.addArrangedSubview(countryButton)
         headerStack.addArrangedSubview(controlStack)
-    }
-
-    private func setupModeRow() {
-        ipModeControl.selectedSegmentIndex = 0
-        ipModeControl.tintColor = LegacyTheme.accent
-        ipModeControl.backgroundColor = UIColor.white.withAlphaComponent(0.08)
-        if #available(iOS 13.0, *) {
-            ipModeControl.selectedSegmentTintColor = LegacyTheme.accent
-        }
-        ipModeControl.setTitleTextAttributes([NSAttributedString.Key.foregroundColor: UIColor.white], for: .normal)
-        ipModeControl.setTitleTextAttributes([NSAttributedString.Key.foregroundColor: UIColor.white], for: .selected)
-        ipModeControl.translatesAutoresizingMaskIntoConstraints = false
-        ipModeControl.heightAnchor.constraint(equalToConstant: 34).isActive = true
-        ipModeControl.addTarget(self, action: #selector(ipModeChanged(_:)), for: .valueChanged)
-        headerStack.addArrangedSubview(ipModeControl)
     }
 
     private func setupActionRow() {
@@ -326,8 +311,8 @@ final class LegacyMainViewController: UIViewController, UITableViewDataSource, U
         progressView.progressTintColor = store.isTesting ? LegacyTheme.accent : LegacyTheme.green
         progressTextLabel.text = "\(store.progressCurrent)/\(store.progressTotal)"
 
-        ipModeControl.selectedSegmentIndex = store.ipMode.rawValue
-        ipModeControl.isEnabled = !store.isTesting
+        ipModeItem.title = store.ipMode.title
+        ipModeItem.isEnabled = !store.isTesting
 
         sortControl.selectedSegmentIndex = store.sortByLatency ? 1 : 0
         sortControl.isEnabled = !store.isTesting
@@ -427,8 +412,22 @@ final class LegacyMainViewController: UIViewController, UITableViewDataSource, U
         store.sortByLatency = (sender.selectedSegmentIndex == 1)
     }
 
-    @objc private func ipModeChanged(_ sender: UISegmentedControl) {
-        store.ipMode = IPMode(rawValue: sender.selectedSegmentIndex) ?? .ipv4
+    @objc private func chooseIpMode() {
+        guard !store.isTesting else { return }
+        let alert = UIAlertController(title: "网络模式", message: nil, preferredStyle: .actionSheet)
+        for mode in IPMode.allCases {
+            let isSelected = store.ipMode == mode
+            let title = isSelected ? "✓ \(mode.title)" : mode.title
+            let action = UIAlertAction(title: title, style: .default) { [weak self] _ in
+                self?.store.ipMode = mode
+            }
+            alert.addAction(action)
+        }
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel, handler: nil))
+        if let popover = alert.popoverPresentationController {
+            popover.barButtonItem = ipModeItem
+        }
+        present(alert, animated: true, completion: nil)
     }
 
     @objc private func chooseCountry() {
