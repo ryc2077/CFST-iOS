@@ -92,14 +92,14 @@ struct HistoryView: View {
             .navigationTitle("历史记录")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .navigationBarLeading) {
                     if !vm.historyBatches.isEmpty {
                         Button("清空", role: .destructive) {
                             vm.clearHistory()
                         }
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     Button("关闭") {
                         dismiss()
                     }

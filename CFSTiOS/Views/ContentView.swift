@@ -27,7 +27,7 @@ struct ContentView: View {
             .navigationTitle("CFST 测速")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .navigationBarLeading) {
                     HStack(spacing: 6) {
                         badgeView(
                             text: vm.useIpv6 ? "IPv6" : "IPv4",
@@ -41,7 +41,7 @@ struct ContentView: View {
                         }
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     HStack(spacing: 14) {
                         Button {
                             showHistory = true
