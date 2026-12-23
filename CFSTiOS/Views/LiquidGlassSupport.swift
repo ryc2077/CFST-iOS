@@ -193,36 +193,182 @@ extension View {
         #endif
     }
 
-    /// iOS 16–25 的毛玻璃降级：超薄材质 + 着色 + 白色高光描边
+    /// iOS 16–25 的毛玻璃降级（无 Liquid Glass）：
+    /// `.ultraThinMaterial` 基底 + 微妙着色/白霜 + 顶部弯月面内高光 + 方向性镜面描边 + 柔和双层阴影
     @ViewBuilder
     private func legacyGlass<S: InsettableShape>(shape: S, tint: Color, interactive: Bool) -> some View {
+        let rimTint: Color = (tint == .clear) ? Color.cyan : tint
         self
             .background(
                 ZStack {
                     shape.fill(.ultraThinMaterial)
-                    if tint != .clear {
+                    if tint == .clear {
+                        shape.fill(Color.white.opacity(0.05))
+                    } else {
                         shape.fill(tint.opacity(0.35))
                     }
+                    // 内顶部高光：white 0.18 从顶部渐隐到 40% 高度，模拟玻璃弯月面的厚度与折射
+                    shape.fill(
+                        LinearGradient(
+                            stops: [
+                                .init(color: Color.white.opacity(0.18), location: 0.0),
+                                .init(color: Color.white.opacity(0.0), location: 0.40)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
                 }
             )
             .overlay(
+                // 方向性镜面边缘：左上白 0.45 → 中部淡白 0.10 → 右下 tint/青色 0.22
                 shape.strokeBorder(
                     LinearGradient(
-                        colors: [Color.white.opacity(0.55), Color.white.opacity(0.06)],
+                        stops: [
+                            .init(color: Color.white.opacity(0.45), location: 0.0),
+                            .init(color: Color.white.opacity(0.10), location: 0.50),
+                            .init(color: rimTint.opacity(0.22), location: 1.0)
+                        ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: 1
+                    lineWidth: 0.9
                 )
             )
             .clipShape(shape)
-            .shadow(color: Color.black.opacity(0.18), radius: interactive ? 8 : 5, x: 0, y: 3)
+            .shadow(color: Color.black.opacity(0.26), radius: 12, x: 0, y: 6)
+            .shadow(color: Color.black.opacity(0.12), radius: 2, x: 0, y: 1)
     }
 }
 
 // MARK: - Glass button styles
 
-/// 主操作按钮：iOS 26+ 原生 .glassProminent，旧系统回退 .borderedProminent
+/// iOS 16–25 降级主按钮样式：发光渐变胶囊 + 顶部高光 + 镜面边 + 彩色柔光阴影 + 按压缩放 0.97
+@available(iOS 16.0, *)
+struct FrostedProminentButtonStyle: ButtonStyle {
+    let tint: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        FrostedProminentButtonBody(configuration: configuration, tint: tint)
+    }
+}
+
+@available(iOS 16.0, *)
+private struct FrostedProminentButtonBody: View {
+    let configuration: ButtonStyle.Configuration
+    let tint: Color
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.controlSize) private var controlSize
+
+    var body: some View {
+        let isSmall = controlSize == .small
+        configuration.label
+            .foregroundStyle(.white)
+            .padding(.vertical, isSmall ? 6 : 10)
+            .padding(.horizontal, isSmall ? 10 : 14)
+            .background(
+                ZStack {
+                    Capsule().fill(
+                        LinearGradient(
+                            colors: [tint, tint.opacity(0.72)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    Capsule().fill(
+                        LinearGradient(
+                            stops: [
+                                .init(color: Color.white.opacity(0.34), location: 0.0),
+                                .init(color: Color.white.opacity(0.0), location: 0.45)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                }
+                .overlay(
+                    Capsule().strokeBorder(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.65), Color.white.opacity(0.08)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.9
+                    )
+                )
+            )
+            .clipShape(Capsule())
+            .shadow(color: tint.opacity(isEnabled ? 0.38 : 0.0), radius: 10, x: 0, y: 5)
+            .shadow(color: Color.black.opacity(0.22), radius: 4, x: 0, y: 2)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
+            .opacity(isEnabled ? 1.0 : 0.45)
+            .animation(.easeOut(duration: 0.16), value: configuration.isPressed)
+    }
+}
+
+/// iOS 16–25 降级次级按钮样式：.ultraThinMaterial 胶囊 + 白色薄霜 + 方向性镜面边 + 按压缩放 0.97
+@available(iOS 16.0, *)
+struct FrostedGlassButtonStyle: ButtonStyle {
+    let tint: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        FrostedGlassButtonBody(configuration: configuration, tint: tint)
+    }
+}
+
+@available(iOS 16.0, *)
+private struct FrostedGlassButtonBody: View {
+    let configuration: ButtonStyle.Configuration
+    let tint: Color
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.controlSize) private var controlSize
+
+    var body: some View {
+        let isSmall = controlSize == .small
+        let rimTint: Color = (tint == Color.white) ? Color.white : tint
+        configuration.label
+            .foregroundStyle(.white)
+            .padding(.vertical, isSmall ? 6 : 10)
+            .padding(.horizontal, isSmall ? 10 : 14)
+            .background(
+                ZStack {
+                    Capsule().fill(.ultraThinMaterial)
+                    Capsule().fill(Color.white.opacity(0.07))
+                    Capsule().fill(
+                        LinearGradient(
+                            stops: [
+                                .init(color: Color.white.opacity(0.16), location: 0.0),
+                                .init(color: Color.white.opacity(0.0), location: 0.40)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                }
+                .overlay(
+                    Capsule().strokeBorder(
+                        LinearGradient(
+                            stops: [
+                                .init(color: Color.white.opacity(0.45), location: 0.0),
+                                .init(color: Color.white.opacity(0.10), location: 0.50),
+                                .init(color: rimTint.opacity(0.20), location: 1.0)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.9
+                    )
+                )
+            )
+            .clipShape(Capsule())
+            .shadow(color: Color.black.opacity(0.20), radius: 8, x: 0, y: 4)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
+            .opacity(isEnabled ? 1.0 : 0.45)
+            .animation(.easeOut(duration: 0.16), value: configuration.isPressed)
+    }
+}
+
+/// 主操作按钮：iOS 26+ 原生 .glassProminent；iOS 16–25 使用自定义磨砂渐变胶囊样式
 @available(iOS 16.0, *)
 struct CFSTGlassProminentButtonModifier: ViewModifier {
     let tint: Color
@@ -235,18 +381,16 @@ struct CFSTGlassProminentButtonModifier: ViewModifier {
                 .tint(tint)
         } else {
             content
-                .buttonStyle(.borderedProminent)
-                .tint(tint)
+                .buttonStyle(FrostedProminentButtonStyle(tint: tint))
         }
         #else
         content
-            .buttonStyle(.borderedProminent)
-            .tint(tint)
+            .buttonStyle(FrostedProminentButtonStyle(tint: tint))
         #endif
     }
 }
 
-/// 次级操作按钮：iOS 26+ 原生 .glass，旧系统回退 .bordered
+/// 次级操作按钮：iOS 26+ 原生 .glass；iOS 16–25 使用自定义磨砂材质胶囊样式
 @available(iOS 16.0, *)
 struct CFSTGlassButtonModifier: ViewModifier {
     let tint: Color
@@ -259,13 +403,11 @@ struct CFSTGlassButtonModifier: ViewModifier {
                 .tint(tint)
         } else {
             content
-                .buttonStyle(.bordered)
-                .tint(tint)
+                .buttonStyle(FrostedGlassButtonStyle(tint: tint))
         }
         #else
         content
-            .buttonStyle(.bordered)
-            .tint(tint)
+            .buttonStyle(FrostedGlassButtonStyle(tint: tint))
         #endif
     }
 }

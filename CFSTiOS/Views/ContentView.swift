@@ -50,9 +50,9 @@ struct ContentView: View {
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     // 左上角网络模式菜单：点击弹出原生下拉选择（IPv4 / IPv6 / 双栈）。
-                    // 标签保持纯文本 + 小圆点，不再叠加 cfstGlassPill——
-                    // iOS 26 导航栏本身已经给按钮套了一层液态玻璃胶囊，
-                    // 再嵌一层玻璃会出现“玻璃套玻璃”的双层圆框并挤压文字。
+                    // iOS 26+ 导航栏本身已经给按钮套了一层液态玻璃胶囊，标签保持 100% 纯文本
+                    // （零内层玻璃，避免“玻璃套玻璃”的双层圆框并挤压文字）；
+                    // iOS 16–25 导航栏不会自动包玻璃，标签自带磨砂胶囊 + 细镜面描边。
                     Menu {
                         Picker("网络模式", selection: $vm.ipMode) {
                             ForEach(IPMode.allCases, id: \.rawValue) { mode in
@@ -60,22 +60,7 @@ struct ContentView: View {
                             }
                         }
                     } label: {
-                        HStack(spacing: 4) {
-                            Circle()
-                                .fill(modeTint(vm.ipMode))
-                                .frame(width: 7, height: 7)
-                            Text(vm.ipMode.title)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.white)
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                            Image(systemName: "chevron.down")
-                                .font(.caption2.weight(.bold))
-                                .foregroundStyle(.white.opacity(0.75))
-                        }
-                        .padding(.horizontal, 2)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .contentShape(Capsule())
+                        ipModeMenuLabel
                     }
                     .disabled(vm.isTesting)
                     .accessibilityLabel("网络模式 \(vm.ipMode.title)")
@@ -126,6 +111,58 @@ struct ContentView: View {
             }
         }
         .preferredColorScheme(.dark)
+    }
+
+    // MARK: - 左上角网络模式菜单标签
+
+    private var ipModeMenuBase: some View {
+        HStack(spacing: 4) {
+            Circle()
+                .fill(modeTint(vm.ipMode))
+                .frame(width: 7, height: 7)
+            Text(vm.ipMode.title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+            Image(systemName: "chevron.down")
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(.white.opacity(0.75))
+        }
+    }
+
+    @ViewBuilder
+    private var ipModeMenuLabel: some View {
+        if #available(iOS 26.0, *) {
+            // iOS 26+ 原生液态玻璃导航栏胶囊：保持 100% 纯标签（零内层玻璃）
+            ipModeMenuBase
+                .padding(.horizontal, 2)
+                .fixedSize(horizontal: true, vertical: false)
+                .contentShape(Capsule())
+        } else {
+            // iOS 16–25 无液态玻璃：给标签自带磨砂胶囊 + 细镜面描边
+            ipModeMenuBase
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(
+                    Capsule()
+                        .fill(.ultraThinMaterial)
+                        .overlay(
+                            Capsule().strokeBorder(
+                                LinearGradient(
+                                    colors: [Color.white.opacity(0.45), Color.white.opacity(0.10)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                ),
+                                lineWidth: 0.9
+                            )
+                        )
+                )
+                .clipShape(Capsule())
+                .shadow(color: Color.black.opacity(0.22), radius: 6, x: 0, y: 3)
+                .fixedSize(horizontal: true, vertical: false)
+                .contentShape(Capsule())
+        }
     }
 
     // MARK: - 顶部状态卡（Liquid Glass 主卡片 + 最佳 IP 玻璃胶囊）
