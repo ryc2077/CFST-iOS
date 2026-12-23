@@ -29,8 +29,8 @@ targets:
         PRODUCT_NAME: CFSTiOS
         INFOPLIST_FILE: CFSTiOS/Info.plist
         GENERATE_INFOPLIST_FILE: NO
-        MARKETING_VERSION: "1.2.3"
-        CURRENT_PROJECT_VERSION: "5"
+        MARKETING_VERSION: "1.2.4"
+        CURRENT_PROJECT_VERSION: "6"
         ASSETCATALOG_COMPILER_APPICON_NAME: ""
         SWIFT_EMIT_LOC_STRINGS: NO
         DEVELOPMENT_TEAM: ""
@@ -57,5 +57,15 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        # iPad 一等适配：iPhone + iPad、四种方向、支持 Split View / Slide Over / Stage Manager
+        UIRequiresFullScreen: false
+        UIDeviceFamily:
+          - 1
+          - 2
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight

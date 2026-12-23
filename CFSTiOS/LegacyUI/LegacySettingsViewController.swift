@@ -53,6 +53,7 @@ final class LegacySettingsViewController: UITableViewController {
         tableView.backgroundColor = LegacyTheme.background
         tableView.separatorColor = UIColor.white.withAlphaComponent(0.12)
         tableView.keyboardDismissMode = .onDrag
+        tableView.cellLayoutMarginsFollowReadableWidth = true
         tableView.register(LegacySwitchCell.self, forCellReuseIdentifier: switchCellID)
         tableView.register(LegacyStepperCell.self, forCellReuseIdentifier: stepperCellID)
         tableView.register(LegacyTextFieldCell.self, forCellReuseIdentifier: textFieldCellID)
@@ -168,7 +169,7 @@ final class LegacySettingsViewController: UITableViewController {
 
         case .maxConcurrent:
             let cell = tableView.dequeueReusableCell(withIdentifier: stepperCellID, for: indexPath) as! LegacyStepperCell
-            cell.configure(title: "Ping 并发数", value: store.maxConcurrentPings, min: 1, max: 32, step: 1) { [weak self] newValue in
+            cell.configure(title: "Ping 并发数", value: store.maxConcurrentPings, min: 1, max: 100, step: 1) { [weak self] newValue in
                 self?.store.maxConcurrentPings = newValue
             }
             return cell
@@ -345,7 +346,7 @@ final class LegacySettingsViewController: UITableViewController {
 
         switch row(at: indexPath) {
         case .targetCountry:
-            presentCountryPicker()
+            presentCountryPicker(anchorIndexPath: indexPath)
 
         case .selectSegments:
             let vc = LegacySegmentPickerViewController(store: store)
@@ -365,7 +366,7 @@ final class LegacySettingsViewController: UITableViewController {
         }
     }
 
-    private func presentCountryPicker() {
+    private func presentCountryPicker(anchorIndexPath: IndexPath?) {
         let alert = UIAlertController(title: "测速国家筛选", message: nil, preferredStyle: .actionSheet)
         for option in ColoCountryMapper.selectableCountries {
             let action = UIAlertAction(title: option.displayLabel, style: .default) { [weak self] _ in
@@ -375,9 +376,16 @@ final class LegacySettingsViewController: UITableViewController {
             alert.addAction(action)
         }
         alert.addAction(UIAlertAction(title: "取消", style: .cancel, handler: nil))
+        // iPad 上 actionSheet 必须以 popover 锚点呈现，否则直接 NSGenericException 崩溃。
+        // 优先锚定到被点击的“测速国家筛选”单元格；不可见时回退到表格中心点。
         if let popover = alert.popoverPresentationController {
             popover.sourceView = tableView
-            popover.sourceRect = tableView.bounds
+            if let indexPath = anchorIndexPath,
+               let visible = tableView.indexPathsForVisibleRows, visible.contains(indexPath) {
+                popover.sourceRect = tableView.rectForRow(at: indexPath)
+            } else {
+                popover.sourceRect = CGRect(x: tableView.bounds.midX, y: tableView.bounds.midY, width: 1, height: 1)
+            }
         }
         present(alert, animated: true, completion: nil)
     }

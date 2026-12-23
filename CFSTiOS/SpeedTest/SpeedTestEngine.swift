@@ -110,15 +110,15 @@ final class SpeedTestEngine {
     struct TestConfig {
         var testCount: Int = 100
         var pingCount: Int = 3
-        var pingTimeout: Int = 1000
+        var pingTimeout: Int = 600
         var enableDownloadTest: Bool = true
-        var downloadDurationMs: Int = 10000
+        var downloadDurationMs: Int = 5000
         var speedLimit: Double = 0.0
         var latencyLimit: Double = 0.0
         var port: Int = 443
-        var downloadTestCount: Int = 20
+        var downloadTestCount: Int = 10
         var maxConcurrentDownloads: Int = 5
-        var maxConcurrentPings: Int = 8
+        var maxConcurrentPings: Int = 24
         var enableTargetProbe: Bool = false
         var targetDomain: String = ""
         var targetWsPath: String = ""

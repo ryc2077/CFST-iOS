@@ -28,6 +28,7 @@ final class LegacyHistoryViewController: UITableViewController {
         title = "历史记录"
         tableView.backgroundColor = LegacyTheme.background
         tableView.separatorColor = UIColor.white.withAlphaComponent(0.12)
+        tableView.cellLayoutMarginsFollowReadableWidth = true
         tableView.rowHeight = UITableView.automaticDimension
         tableView.estimatedRowHeight = 64
         tableView.register(LegacyHistoryHeaderCell.self, forCellReuseIdentifier: headerCellID)

@@ -19,11 +19,13 @@ enum TcpPingTest {
     private static let timeoutQueue = DispatchQueue.global(qos: .utility)
 
     /// 对指定 IP 执行 count 次 TCP 连接测试
+    /// - Parameter fastFail: 首次探测失败（index == 0 且超时/失败）时立即结束，不再浪费剩余重试等待死 IP
     static func ping(
         ip: String,
         port: Int = 443,
         count: Int = 3,
-        timeoutMs: Int = 1000,
+        timeoutMs: Int = 600,
+        fastFail: Bool = true,
         isCancelled: @escaping () -> Bool = { false },
         completion: @escaping (PingResult) -> Void
     ) {
@@ -67,6 +69,10 @@ enum TcpPingTest {
                     lock.lock()
                     latencies.append(ms)
                     lock.unlock()
+                } else if index == 0 && fastFail {
+                    // 首次探测就失败：快速失败，直接收尾（不再对死 IP 多等 2 次超时）
+                    finish()
+                    return
                 }
                 next(index + 1)
             }

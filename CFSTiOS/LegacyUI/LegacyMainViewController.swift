@@ -278,19 +278,41 @@ final class LegacyMainViewController: UIViewController, UITableViewDataSource, U
         tableView.rowHeight = UITableView.automaticDimension
         tableView.estimatedRowHeight = 96
         tableView.contentInset = UIEdgeInsets(top: 4, left: 0, bottom: 16, right: 0)
+        // iPad 上单元格跟随可读宽度边距，避免卡片被拉得过宽
+        tableView.cellLayoutMarginsFollowReadableWidth = true
         tableView.register(LegacyResultCell.self, forCellReuseIdentifier: LegacyResultCell.reuseIdentifier)
         view.addSubview(tableView)
     }
 
     private func setupConstraints() {
+        // 居中限宽：iPhone 为 view 宽度 - 28（左右各 14）；iPad 宽屏上限 820pt 居中，
+        // 不会让顶部卡片和结果行在 11"/13" 横屏下被拉成整屏宽度。
+        let headerFill = headerStack.widthAnchor.constraint(equalTo: view.widthAnchor, constant: -28)
+        headerFill.priority = .defaultHigh
+        let headerCap = headerStack.widthAnchor.constraint(equalToConstant: 820)
+        headerCap.priority = UILayoutPriority(749)
+
+        let tableFill = tableView.widthAnchor.constraint(equalTo: view.widthAnchor, constant: -28)
+        tableFill.priority = .defaultHigh
+        let tableCap = tableView.widthAnchor.constraint(equalToConstant: 820)
+        tableCap.priority = UILayoutPriority(749)
+
         NSLayoutConstraint.activate([
             headerStack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
-            headerStack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14),
-            headerStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -14),
+            headerStack.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            headerStack.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 14),
+            headerStack.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -14),
+            headerStack.widthAnchor.constraint(lessThanOrEqualToConstant: 820),
+            headerFill,
+            headerCap,
 
             tableView.topAnchor.constraint(equalTo: headerStack.bottomAnchor, constant: 6),
-            tableView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            tableView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            tableView.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            tableView.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 14),
+            tableView.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -14),
+            tableView.widthAnchor.constraint(lessThanOrEqualToConstant: 820),
+            tableFill,
+            tableCap,
             tableView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
         ])
     }
@@ -424,6 +446,7 @@ final class LegacyMainViewController: UIViewController, UITableViewDataSource, U
             alert.addAction(action)
         }
         alert.addAction(UIAlertAction(title: "取消", style: .cancel, handler: nil))
+        // iPad 必须配置 popover 锚点，否则 actionSheet 会直接崩溃
         if let popover = alert.popoverPresentationController {
             popover.barButtonItem = ipModeItem
         }
@@ -444,6 +467,7 @@ final class LegacyMainViewController: UIViewController, UITableViewDataSource, U
         if let popover = alert.popoverPresentationController {
             popover.sourceView = countryButton
             popover.sourceRect = countryButton.bounds
+            popover.permittedArrowDirections = .any
         }
         present(alert, animated: true, completion: nil)
     }

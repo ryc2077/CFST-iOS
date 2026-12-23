@@ -3,11 +3,25 @@ import SwiftUI
 @available(iOS 16.0, *)
 struct ContentView: View {
     @EnvironmentObject private var vm: SpeedTestViewModel
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var showSettings = false
     @State private var showHistory = false
     @State private var shareURL: URL?
     @State private var showShareSheet = false
     @Namespace private var glassNamespace
+
+    /// iPad 常规宽度（常规宽度下居中限宽 + 结果双列网格）
+    private var isRegularWidth: Bool { horizontalSizeClass == .regular }
+
+    private var resultGridColumns: [GridItem] {
+        if isRegularWidth {
+            return [
+                GridItem(.flexible(), spacing: 10, alignment: .top),
+                GridItem(.flexible(), spacing: 10, alignment: .top)
+            ]
+        }
+        return [GridItem(.flexible(), spacing: 10, alignment: .top)]
+    }
 
     var body: some View {
         NavigationStack {
@@ -26,8 +40,9 @@ struct ContentView: View {
                     }
                     resultList
                 }
-                .padding(.horizontal, 14)
+                .padding(.horizontal, isRegularWidth ? 24 : 14)
                 .padding(.top, 8)
+                .frame(maxWidth: isRegularWidth ? 980 : .infinity)
             }
             .navigationTitle("CFST 测速")
             .navigationBarTitleDisplayMode(.inline)
@@ -418,7 +433,7 @@ struct ContentView: View {
             } else {
                 ScrollView {
                     GlassGroup(spacing: 10) {
-                        LazyVStack(spacing: 10) {
+                        LazyVGrid(columns: resultGridColumns, alignment: .center, spacing: 10) {
                             ForEach(Array(vm.filteredResults.enumerated()), id: \.element.id) { index, item in
                                 ResultRowView(rank: index + 1, result: item) {
                                     vm.copyIp(item.ipAddress)

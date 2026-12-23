@@ -6,8 +6,11 @@ import UIKit
 struct SettingsView: View {
     @EnvironmentObject private var vm: SpeedTestViewModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var showSegmentPicker = false
     @Namespace private var glassNamespace
+
+    private var isRegularWidth: Bool { horizontalSizeClass == .regular }
 
     var body: some View {
         NavigationStack {
@@ -21,9 +24,11 @@ struct SettingsView: View {
                             downloadSection
                             ipPoolSection
                         }
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, isRegularWidth ? 24 : 16)
                         .padding(.top, 8)
                         .padding(.bottom, 28)
+                        .frame(maxWidth: isRegularWidth ? 760 : .infinity)
+                        .frame(maxWidth: .infinity)
                     }
                 }
                 .scrollContentBackground(.hidden)
@@ -66,7 +71,7 @@ struct SettingsView: View {
                     .labelsHidden()
             }
             counterRow(title: "Ping 并发数", value: "\(vm.maxConcurrentPings)") {
-                Stepper("", value: $vm.maxConcurrentPings, in: 1...32)
+                Stepper("", value: $vm.maxConcurrentPings, in: 1...100)
                     .labelsHidden()
             }
             glassTextFieldRow(title: "延迟上限 (ms，0 为不限)", placeholder: "0", text: Binding(

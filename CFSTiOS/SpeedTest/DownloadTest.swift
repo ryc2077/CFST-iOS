@@ -116,6 +116,19 @@ enum DownloadTest {
         }
         timeoutQueue.asyncAfter(deadline: .now() + .milliseconds(max(100, remainingMs)), execute: timeout)
 
+        // 2 秒零字节看门狗：连接启动后 2 秒内仍未收到任何 body 字节，判定为死连接并立即取消，
+        // 直接以 (0, false) 结束当前连接，不必在黑洞 IP 上白等剩余测速时长。
+        let zeroByteWatchdog = DispatchWorkItem {
+            lock.lock()
+            let alreadyFinished = finished
+            let bytesSoFar = bodyBytes
+            lock.unlock()
+            if alreadyFinished || bytesSoFar > 0 { return }
+            timeout.cancel()
+            finish(requireBody: true)
+        }
+        timeoutQueue.asyncAfter(deadline: .now() + .milliseconds(2000), execute: zeroByteWatchdog)
+
         func receiveLoop() {
             lock.lock()
             let done = finished

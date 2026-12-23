@@ -184,6 +184,8 @@ final class SpeedTestStore {
         static let ipv6UpdatedAt = "ipv6_update_time"
         static let history = "history_records_v1"
         static let port = "pref_port"
+        /// v1.2.4 极速默认值一次性迁移标记
+        static let speedDefaultsV2Applied = "pref_speed_defaults_v2_applied"
     }
 
     private let cloudflareIpv4URL = URL(string: "https://www.cloudflare.com/ips-v4")!
@@ -217,10 +219,10 @@ final class SpeedTestStore {
 
     var testCount: Int = 100 { didSet { defaults.set(testCount, forKey: Keys.testCount); notifyChange() } }
     var pingCount: Int = 3 { didSet { defaults.set(pingCount, forKey: Keys.pingCount); notifyChange() } }
-    var maxConcurrentPings: Int = 8 { didSet { defaults.set(maxConcurrentPings, forKey: Keys.maxConcurrentPings); notifyChange() } }
+    var maxConcurrentPings: Int = 24 { didSet { defaults.set(maxConcurrentPings, forKey: Keys.maxConcurrentPings); notifyChange() } }
     var enableDownloadTest: Bool = true { didSet { defaults.set(enableDownloadTest, forKey: Keys.enableDownloadTest); notifyChange() } }
-    var downloadTestCount: Int = 20 { didSet { defaults.set(downloadTestCount, forKey: Keys.downloadTestCount); notifyChange() } }
-    var downloadDuration: Int = 10 { didSet { defaults.set(downloadDuration, forKey: Keys.downloadDuration); notifyChange() } }
+    var downloadTestCount: Int = 10 { didSet { defaults.set(downloadTestCount, forKey: Keys.downloadTestCount); notifyChange() } }
+    var downloadDuration: Int = 5 { didSet { defaults.set(downloadDuration, forKey: Keys.downloadDuration); notifyChange() } }
     var speedLimit: Double = 0.0 { didSet { defaults.set(speedLimit, forKey: Keys.speedLimit); notifyChange() } }
     var latencyLimit: Double = 0.0 { didSet { defaults.set(latencyLimit, forKey: Keys.latencyLimit); notifyChange() } }
     var port: Int = 443 { didSet { defaults.set(port, forKey: Keys.port); notifyChange() } }
@@ -396,15 +398,25 @@ final class SpeedTestStore {
         if let savedSegs = defaults.stringArray(forKey: Keys.selectedSegments) {
             selectedSpecifiedIpSegments = Set(savedSegs)
         }
+
+        // v1.2.4 一次性迁移：覆盖 v1.2.0–v1.2.3 保存在 UserDefaults 里的旧慢速默认值
+        // （maxConcurrentPings=8 / downloadTestCount=20 / downloadDuration=10），
+        // 让老用户升级后立即享受极速默认值；之后在设置里的手动修改仍正常持久化。
+        if !defaults.bool(forKey: Keys.speedDefaultsV2Applied) {
+            maxConcurrentPings = 24
+            downloadTestCount = 10
+            downloadDuration = 5
+            defaults.set(true, forKey: Keys.speedDefaultsV2Applied)
+        }
     }
 
     func resetDefaults() {
         testCount = 100
         pingCount = 3
-        maxConcurrentPings = 8
+        maxConcurrentPings = 24
         enableDownloadTest = true
-        downloadTestCount = 20
-        downloadDuration = 10
+        downloadTestCount = 10
+        downloadDuration = 5
         speedLimit = 0.0
         latencyLimit = 0.0
         port = 443
@@ -578,7 +590,7 @@ final class SpeedTestStore {
         let config = SpeedTestEngine.TestConfig(
             testCount: max(1, testCount),
             pingCount: max(1, pingCount),
-            pingTimeout: 1000,
+            pingTimeout: 600,
             enableDownloadTest: enableDownloadTest,
             downloadDurationMs: max(1, downloadDuration) * 1000,
             speedLimit: speedLimit,

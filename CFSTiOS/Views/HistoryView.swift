@@ -5,8 +5,11 @@ import SwiftUI
 struct HistoryView: View {
     @EnvironmentObject private var vm: SpeedTestViewModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var expandedBatchIDs: Set<UUID> = []
     @Namespace private var glassNamespace
+
+    private var isRegularWidth: Bool { horizontalSizeClass == .regular }
 
     var body: some View {
         NavigationStack {
@@ -31,9 +34,11 @@ struct HistoryView: View {
                                     batchCard(batch)
                                 }
                             }
-                            .padding(.horizontal, 16)
+                            .padding(.horizontal, isRegularWidth ? 24 : 16)
                             .padding(.top, 8)
                             .padding(.bottom, 28)
+                            .frame(maxWidth: isRegularWidth ? 860 : .infinity)
+                            .frame(maxWidth: .infinity)
                         }
                     }
                 }
