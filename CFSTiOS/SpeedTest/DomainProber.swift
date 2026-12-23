@@ -6,6 +6,8 @@ import os
 /// 目标域名 / 专属通道 (WebSocket) 全链路穿透校验（iOS 12.0+ 纯回调实现）
 enum DomainProber {
     private static let probeQueue = DispatchQueue(label: "com.cfst.ios.prober", attributes: .concurrent)
+    /// 超时计时器独立队列，保证 probeQueue 繁忙时也能按时完成
+    private static let timeoutQueue = DispatchQueue.global(qos: .utility)
     private static let cfErrorRegex = try? NSRegularExpression(
         pattern: "(?i)error\\s+10\\d{2}|dns\\s+points\\s+to\\s+prohibited\\s+ip"
     )
@@ -152,6 +154,22 @@ enum DomainProber {
         var finished = false
         var buffer = Data()
 
+        // buffer 可能在 receive 回调（probeQueue）与 timeout（全局队列）之间共享，统一加锁读写
+        func snapshotText() -> String? {
+            lock.lock()
+            let data = buffer
+            lock.unlock()
+            if data.isEmpty { return nil }
+            return String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
+        }
+
+        func isFinished() -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return finished
+        }
+
+        // 单次生效：保证 completion 只回调一次
         func finish(_ value: String?) {
             lock.lock()
             let shouldFinish = !finished
@@ -164,28 +182,31 @@ enum DomainProber {
         }
 
         let timeout = DispatchWorkItem {
-            if !buffer.isEmpty, let text = String(data: buffer, encoding: .utf8) {
-                finish(text)
-            } else {
-                finish(nil)
-            }
+            finish(snapshotText())
         }
-        probeQueue.asyncAfter(deadline: .now() + .milliseconds(max(100, timeoutMs)), execute: timeout)
+        timeoutQueue.asyncAfter(deadline: .now() + .milliseconds(max(100, timeoutMs)), execute: timeout)
 
         func receiveMore() {
+            if isFinished() { return }
             connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { data, _, isComplete, error in
-                if let data = data, !data.isEmpty {
+                lock.lock()
+                let alreadyFinished = finished
+                if !alreadyFinished, let data = data, !data.isEmpty {
                     buffer.append(data)
                 }
-                let hasHeaderEnd = buffer.range(of: Data("\r\n\r\n".utf8)) != nil
-                if isComplete || error != nil || buffer.count >= maxBytes || hasHeaderEnd {
+                let bufferCount = buffer.count
+                let hasHeaderEnd = !alreadyFinished && buffer.range(of: Data("\r\n\r\n".utf8)) != nil
+                lock.unlock()
+                if alreadyFinished { return }
+
+                if isComplete || error != nil || bufferCount >= maxBytes || hasHeaderEnd {
                     // 对于 HTTPS 模式再多读一点 body 检查 10xx 错误（不超过 maxBytes）
-                    if !isComplete && error == nil && hasHeaderEnd && buffer.count < 4096 && maxBytes > 4096 {
+                    if !isComplete && error == nil && hasHeaderEnd && bufferCount < 4096 && maxBytes > 4096 {
                         receiveMore()
                         return
                     }
                     timeout.cancel()
-                    finish(String(data: buffer, encoding: .utf8) ?? String(decoding: buffer, as: UTF8.self))
+                    finish(snapshotText())
                     return
                 }
                 receiveMore()

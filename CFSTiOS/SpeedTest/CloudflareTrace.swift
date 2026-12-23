@@ -6,6 +6,8 @@ import os
 enum CloudflareTrace {
     private static let hostName = "speed.cloudflare.com"
     private static let traceQueue = DispatchQueue(label: "com.cfst.ios.trace", attributes: .concurrent)
+    /// 超时计时器独立队列，保证 traceQueue 繁忙时也能按时完成
+    private static let timeoutQueue = DispatchQueue.global(qos: .utility)
     private static let coloRegex = try? NSRegularExpression(pattern: "(?m)^colo=([A-Z0-9]+)")
 
     static func getRegionCode(ip: String, timeoutMs: Int = 2500, completion: @escaping (String) -> Void) {
@@ -19,6 +21,21 @@ enum CloudflareTrace {
         var finished = false
         var buffer = Data()
 
+        // buffer 可能在 receive 回调（traceQueue）与 timeout（全局队列）之间共享，统一加锁读写
+        func snapshotColo() -> String {
+            lock.lock()
+            let data = buffer
+            lock.unlock()
+            return parseColo(from: data)
+        }
+
+        func isFinished() -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return finished
+        }
+
+        // 单次生效：保证 completion 只回调一次
         func finish(_ value: String) {
             lock.lock()
             let shouldFinish = !finished
@@ -31,24 +48,33 @@ enum CloudflareTrace {
         }
 
         let timeout = DispatchWorkItem {
-            finish(parseColo(from: buffer))
+            finish(snapshotColo())
         }
-        traceQueue.asyncAfter(deadline: .now() + .milliseconds(max(100, timeoutMs)), execute: timeout)
+        timeoutQueue.asyncAfter(deadline: .now() + .milliseconds(max(100, timeoutMs)), execute: timeout)
 
         func receiveMore() {
+            if isFinished() { return }
             connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { data, _, isComplete, error in
-                if let data = data, !data.isEmpty {
+                lock.lock()
+                let alreadyFinished = finished
+                var colo = "N/A"
+                var bufferCount = buffer.count
+                if !alreadyFinished, let data = data, !data.isEmpty {
                     buffer.append(data)
-                    let colo = parseColo(from: buffer)
-                    if colo != "N/A" {
-                        timeout.cancel()
-                        finish(colo)
-                        return
-                    }
+                    bufferCount = buffer.count
+                    colo = parseColo(from: buffer)
                 }
-                if isComplete || error != nil || buffer.count > 16384 {
+                lock.unlock()
+                if alreadyFinished { return }
+
+                if colo != "N/A" {
                     timeout.cancel()
-                    finish(parseColo(from: buffer))
+                    finish(colo)
+                    return
+                }
+                if isComplete || error != nil || bufferCount > 16384 {
+                    timeout.cancel()
+                    finish(snapshotColo())
                     return
                 }
                 receiveMore()

@@ -1,5 +1,110 @@
 import Foundation
 
+/// 无阻塞并发泵：按 `limit` 限制同时在执行的任务数，完全由回调驱动。
+/// 内部不阻塞任何线程（不使用 DispatchSemaphore.wait），因此不会耗尽 GCD 线程池。
+private final class ConcurrencyPump<T> {
+    private let lock = NSLock()
+    private let items: [T]
+    private let limit: Int
+    private let isStopped: () -> Bool
+    private let schedule: (@escaping () -> Void) -> Void
+    private let work: (T, @escaping () -> Void) -> Void
+    private let completionQueue: DispatchQueue
+    private let completion: () -> Void
+
+    private var nextIndex = 0
+    private var active = 0
+    private var didComplete = false
+
+    init(
+        items: [T],
+        limit: Int,
+        isStopped: @escaping () -> Bool,
+        schedule: @escaping (@escaping () -> Void) -> Void,
+        work: @escaping (T, @escaping () -> Void) -> Void,
+        completionQueue: DispatchQueue,
+        completion: @escaping () -> Void
+    ) {
+        self.items = items
+        self.limit = max(1, limit)
+        self.isStopped = isStopped
+        self.schedule = schedule
+        self.work = work
+        self.completionQueue = completionQueue
+        self.completion = completion
+    }
+
+    func start() {
+        pump()
+    }
+
+    /// 在锁内收集可以启动的任务（最多补足到 limit），锁外再异步分发；
+    /// 没有任何线程会等待。停止后不再启动新任务，等活跃任务回调后结束。
+    private func pump() {
+        var toStart: [T] = []
+        var shouldComplete = false
+
+        lock.lock()
+        if didComplete {
+            lock.unlock()
+            return
+        }
+        if isStopped() {
+            nextIndex = items.count
+        }
+        while active < limit && nextIndex < items.count {
+            toStart.append(items[nextIndex])
+            nextIndex += 1
+            active += 1
+        }
+        if active == 0 && nextIndex >= items.count {
+            didComplete = true
+            shouldComplete = true
+        }
+        lock.unlock()
+
+        for item in toStart {
+            schedule { [weak self] in
+                self?.runItem(item)
+            }
+        }
+
+        if shouldComplete {
+            completionQueue.async { [weak self] in
+                self?.completion()
+            }
+        }
+    }
+
+    private func runItem(_ item: T) {
+        if isStopped() {
+            handleDone()
+            return
+        }
+
+        // 每个任务的 done 只生效一次，防止重复回调导致计数错乱
+        let doneLock = NSLock()
+        var didCallDone = false
+        let done: () -> Void = { [weak self] in
+            doneLock.lock()
+            let first = !didCallDone
+            if first { didCallDone = true }
+            doneLock.unlock()
+            guard first else { return }
+            self?.handleDone()
+        }
+
+        work(item, done)
+    }
+
+    private func handleDone() {
+        lock.lock()
+        if active > 0 { active -= 1 }
+        lock.unlock()
+        pump()
+    }
+}
+
 /// 测速核心引擎（iOS 12.0+ 纯回调 + GCD 实现，无 Swift Concurrency 依赖）
 final class SpeedTestEngine {
     struct TestConfig {
@@ -78,6 +183,8 @@ final class SpeedTestEngine {
     private let stateLock = NSLock()
     private var shouldStopFlag = false
     private var runningFlag = false
+    /// 当前阶段的并发泵（强引用保活，阶段完成时清空）
+    private var currentPump: AnyObject?
 
     private let callbackQueue = DispatchQueue(label: "com.cfst.ios.engine.callbacks")
     private let coordinatorQueue = DispatchQueue(label: "com.cfst.ios.engine.coordinator")
@@ -281,6 +388,7 @@ final class SpeedTestEngine {
                 let pingResult = pair.1
 
                 self.fetchColo(ip: ip, ctx: ctx) { colo in
+                    if self.isStopped() { done(); return }
                     let step = counter.increment()
                     self.emitProgress(
                         TestProgress(current: step, total: total, currentIp: ip, status: "正在识别机房地区 (\(step)/\(total))..."),
@@ -334,6 +442,7 @@ final class SpeedTestEngine {
                 let allDone = remaining == 0
                 joinLock.unlock()
                 guard allDone else { return }
+                if self.isStopped() { done(); return }
 
                 let step = dlCounter.increment()
                 self.emitProgress(
@@ -380,7 +489,9 @@ final class SpeedTestEngine {
 
     // MARK: - Batch helpers
 
-    /// 以受限并发数执行一组异步任务，每个任务完成后调用 done()，全部结束后在 coordinatorQueue 回调 completion
+    /// 以受限并发数执行一组异步任务，每个任务完成后调用 done()，全部结束后在 coordinatorQueue 回调 completion。
+    /// 使用纯回调的 ConcurrencyPump（无 DispatchSemaphore、无线程阻塞），
+    /// 任何时刻最多只有 limit 个任务在途，不会耗尽 GCD 线程池。
     private func runConcurrently<T>(
         items: [T],
         limit: Int,
@@ -391,28 +502,31 @@ final class SpeedTestEngine {
             completion()
             return
         }
-        let semaphore = DispatchSemaphore(value: max(1, limit))
-        let group = DispatchGroup()
 
-        for item in items {
-            group.enter()
-            batchQueue.async {
-                semaphore.wait()
-                if self.isStopped() {
-                    semaphore.signal()
-                    group.leave()
-                    return
+        let pump = ConcurrencyPump<T>(
+            items: items,
+            limit: limit,
+            isStopped: { [weak self] in self?.isStopped() ?? true },
+            schedule: { [weak self] block in
+                self?.batchQueue.async(execute: block)
+            },
+            work: work,
+            completionQueue: coordinatorQueue,
+            completion: { [weak self] in
+                if let self = self {
+                    self.stateLock.lock()
+                    self.currentPump = nil
+                    self.stateLock.unlock()
                 }
-                work(item) {
-                    semaphore.signal()
-                    group.leave()
-                }
+                completion()
             }
-        }
+        )
 
-        group.notify(queue: coordinatorQueue) {
-            completion()
-        }
+        stateLock.lock()
+        currentPump = pump
+        stateLock.unlock()
+
+        pump.start()
     }
 
     private func fetchColo(ip: String, ctx: RunContext, completion: @escaping (String) -> Void) {

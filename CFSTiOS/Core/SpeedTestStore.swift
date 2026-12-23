@@ -202,6 +202,9 @@ final class SpeedTestStore {
     private(set) var results: [SpeedTestResult] = []
     private(set) var historyBatches: [HistoryBatch] = []
 
+    /// 用户本次测速是否主动点了「停止测速」
+    private var userRequestedStop = false
+
     /// 结果页即时国家筛选（空字符串 = 不限国家）
     var resultFilterCountryCode: String = CountryFilterOption.anyCode {
         didSet { notifyChange() }
@@ -563,6 +566,7 @@ final class SpeedTestStore {
         }
 
         isTesting = true
+        userRequestedStop = false
         results = []
         resultFilterCountryCode = CountryFilterOption.anyCode
         progressCurrent = 0
@@ -613,7 +617,24 @@ final class SpeedTestStore {
             onComplete: { [weak self] finalResults, errorMessage in
                 DispatchQueue.main.async {
                     guard let self = self else { return }
+                    let wasStopped = self.userRequestedStop
+                    self.userRequestedStop = false
                     self.isTesting = false
+                    if wasStopped {
+                        // 用户主动停止：保留已完成的结果（不写入历史），状态回到可重新开始
+                        if !finalResults.isEmpty {
+                            self.results = finalResults
+                            self.applySorting()
+                            self.progressCurrent = self.progressTotal
+                            self.statusMessage = "测速已停止，已保留 \(finalResults.count) 个有效节点"
+                            self.currentIp = self.results.first?.ipAddress ?? ""
+                        } else {
+                            self.statusMessage = "测速已停止"
+                            self.currentIp = ""
+                        }
+                        self.notifyChange()
+                        return
+                    }
                     if !finalResults.isEmpty {
                         self.results = finalResults
                         self.applySorting()
@@ -637,6 +658,8 @@ final class SpeedTestStore {
     }
 
     func stopSpeedTest() {
+        guard isTesting else { return }
+        userRequestedStop = true
         statusMessage = "正在停止测速..."
         notifyChange()
         engine.stop()

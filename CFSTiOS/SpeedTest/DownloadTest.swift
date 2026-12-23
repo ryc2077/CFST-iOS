@@ -8,6 +8,8 @@ enum DownloadTest {
     private static let hostName = "speed.cloudflare.com"
     private static let downloadPath = "/__down?bytes=50000000"
     private static let downloadQueue = DispatchQueue(label: "com.cfst.ios.download", attributes: .concurrent)
+    /// 超时计时器独立队列，保证 downloadQueue 繁忙时也能按时完成
+    private static let timeoutQueue = DispatchQueue.global(qos: .utility)
 
     /// 执行下载测速，返回 MB/s
     static func testDownloadSpeed(
@@ -18,21 +20,37 @@ enum DownloadTest {
     ) {
         let startNs = DispatchTime.now().uptimeNanoseconds
         let deadlineNs = startNs &+ UInt64(max(testDurationMs, 1000)) * 1_000_000
-        var totalBytes: Int64 = 0
 
+        let lock = NSLock()
+        var totalBytes: Int64 = 0
+        var finished = false
+
+        // 单次生效：无论正常到期、取消、出错还是无流量，completion 只回调一次
         func finish() {
+            lock.lock()
+            let shouldFinish = !finished
+            if shouldFinish { finished = true }
+            let bytes = totalBytes
+            lock.unlock()
+            guard shouldFinish else { return }
+
             let elapsedNs = DispatchTime.now().uptimeNanoseconds &- startNs
             let elapsedMs = Double(elapsedNs) / 1_000_000.0
-            guard elapsedMs > 0, totalBytes > 0 else {
+            guard elapsedMs > 0, bytes > 0 else {
                 completion(0.0)
                 return
             }
-            let speedBps = (Double(totalBytes) * 1000.0) / elapsedMs
+            let speedBps = (Double(bytes) * 1000.0) / elapsedMs
             let speedMBps = speedBps / (1024.0 * 1024.0)
             completion((speedMBps * 100).rounded() / 100)
         }
 
         func step() {
+            lock.lock()
+            let alreadyFinished = finished
+            lock.unlock()
+            if alreadyFinished { return }
+
             let now = DispatchTime.now().uptimeNanoseconds
             if now >= deadlineNs || isCancelled() {
                 finish()
@@ -43,8 +61,10 @@ enum DownloadTest {
                 finish()
                 return
             }
-            downloadSingleConnection(ip: ip, remainingMs: remainingMs) { bytes, ok in
+            downloadSingleConnection(ip: ip, remainingMs: remainingMs, isCancelled: isCancelled) { bytes, ok in
+                lock.lock()
                 totalBytes += bytes
+                lock.unlock()
                 if !ok {
                     finish()
                     return
@@ -59,6 +79,7 @@ enum DownloadTest {
     private static func downloadSingleConnection(
         ip: String,
         remainingMs: Int,
+        isCancelled: @escaping () -> Bool,
         completion: @escaping (Int64, Bool) -> Void
     ) {
         guard let port = NWEndpoint.Port(rawValue: 80) else {
@@ -67,6 +88,7 @@ enum DownloadTest {
         }
 
         let connection = NWConnection(host: NWEndpoint.Host(ip), port: port, using: .tcp)
+        let deadlineNs = DispatchTime.now().uptimeNanoseconds &+ UInt64(max(remainingMs, 100)) * 1_000_000
 
         let lock = NSLock()
         var finished = false
@@ -75,24 +97,39 @@ enum DownloadTest {
         var bodyBytes: Int64 = 0
         var statusOk = true
 
-        func finish(ok: Bool) {
+        // 单次生效：内部状态全部在锁内读写，completion 只回调一次
+        func finish(requireBody: Bool) {
             lock.lock()
             let shouldFinish = !finished
             if shouldFinish { finished = true }
+            let bytes = bodyBytes
+            let ok = statusOk && (!requireBody || bytes > 0)
             lock.unlock()
             guard shouldFinish else { return }
             connection.stateUpdateHandler = nil
             connection.cancel()
-            completion(bodyBytes, ok)
+            completion(bytes, ok)
         }
 
         let timeout = DispatchWorkItem {
-            finish(ok: statusOk && bodyBytes > 0)
+            finish(requireBody: true)
         }
-        downloadQueue.asyncAfter(deadline: .now() + .milliseconds(max(100, remainingMs)), execute: timeout)
+        timeoutQueue.asyncAfter(deadline: .now() + .milliseconds(max(100, remainingMs)), execute: timeout)
 
         func receiveLoop() {
+            lock.lock()
+            let done = finished
+            lock.unlock()
+            if done { return }
+
             connection.receive(minimumIncompleteLength: 1, maximumLength: 131_072) { data, _, isComplete, error in
+                lock.lock()
+                if finished {
+                    lock.unlock()
+                    return
+                }
+                var badStatus = false
+                var oversizedHeader = false
                 if let data = data, !data.isEmpty {
                     if !headerParsed {
                         headerBuffer.append(data)
@@ -103,25 +140,41 @@ enum DownloadTest {
                             let parts = firstLine.split(separator: " ")
                             if parts.count >= 2, let code = Int(parts[1]), !(200...299).contains(code) {
                                 statusOk = false
-                                timeout.cancel()
-                                finish(ok: false)
-                                return
+                                badStatus = true
+                            } else {
+                                let remainder = headerBuffer.distance(from: sepRange.upperBound, to: headerBuffer.endIndex)
+                                if remainder > 0 {
+                                    bodyBytes += Int64(remainder)
+                                }
+                                headerParsed = true
+                                headerBuffer.removeAll(keepingCapacity: false)
                             }
-                            let remainder = headerBuffer.count - sepRange.upperBound
-                            if remainder > 0 {
-                                bodyBytes += Int64(remainder)
-                            }
-                            headerParsed = true
-                            headerBuffer.removeAll(keepingCapacity: false)
+                        } else if headerBuffer.count > 65536 {
+                            oversizedHeader = true
                         }
                     } else {
                         bodyBytes += Int64(data.count)
                     }
                 }
+                lock.unlock()
+
+                if badStatus || oversizedHeader {
+                    timeout.cancel()
+                    finish(requireBody: false)
+                    return
+                }
+
+                // 到期或已取消时立刻退出 receive 循环
+                let now = DispatchTime.now().uptimeNanoseconds
+                if now >= deadlineNs || isCancelled() {
+                    timeout.cancel()
+                    finish(requireBody: true)
+                    return
+                }
 
                 if isComplete || error != nil {
                     timeout.cancel()
-                    finish(ok: statusOk)
+                    finish(requireBody: false)
                     return
                 }
                 receiveLoop()
@@ -140,14 +193,14 @@ enum DownloadTest {
                 connection.send(content: Data(req.utf8), completion: .contentProcessed { sendErr in
                     if sendErr != nil {
                         timeout.cancel()
-                        finish(ok: false)
+                        finish(requireBody: false)
                         return
                     }
                     receiveLoop()
                 })
             case .failed, .cancelled:
                 timeout.cancel()
-                finish(ok: statusOk && bodyBytes > 0)
+                finish(requireBody: true)
             default:
                 break
             }

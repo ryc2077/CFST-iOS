@@ -15,6 +15,9 @@ enum TcpPingTest {
 
     private static let pingQueue = DispatchQueue(label: "com.cfst.ios.tcpping", attributes: .concurrent)
 
+    /// 超时计时器放在独立的全局队列上，保证 pingQueue 繁忙（哪怕被网络回调占满）时也能按时触发
+    private static let timeoutQueue = DispatchQueue.global(qos: .utility)
+
     /// 对指定 IP 执行 count 次 TCP 连接测试
     static func ping(
         ip: String,
@@ -25,15 +28,24 @@ enum TcpPingTest {
         completion: @escaping (PingResult) -> Void
     ) {
         let totalCount = max(1, count)
+        let lock = NSLock()
         var latencies: [Double] = []
         latencies.reserveCapacity(totalCount)
+        var finished = false
 
         func finish() {
-            let received = latencies.count
+            lock.lock()
+            let shouldFinish = !finished
+            if shouldFinish { finished = true }
+            let snapshot = latencies
+            lock.unlock()
+            guard shouldFinish else { return }
+
+            let received = snapshot.count
             let loss = totalCount > 0 ? ((Double(totalCount - received) / Double(totalCount)) * 10000).rounded() / 100 : 0.0
-            let avg = received > 0 ? ((latencies.reduce(0, +) / Double(received)) * 100).rounded() / 100 : 0.0
-            let minVal = latencies.min().map { ($0 * 100).rounded() / 100 } ?? 0.0
-            let maxVal = latencies.max().map { ($0 * 100).rounded() / 100 } ?? 0.0
+            let avg = received > 0 ? ((snapshot.reduce(0, +) / Double(received)) * 100).rounded() / 100 : 0.0
+            let minVal = snapshot.min().map { ($0 * 100).rounded() / 100 } ?? 0.0
+            let maxVal = snapshot.max().map { ($0 * 100).rounded() / 100 } ?? 0.0
 
             completion(PingResult(
                 sent: totalCount,
@@ -50,9 +62,11 @@ enum TcpPingTest {
                 finish()
                 return
             }
-            singleTcpPing(ip: ip, port: port, timeoutMs: timeoutMs) { ms in
+            singleTcpPing(ip: ip, port: port, timeoutMs: timeoutMs, isCancelled: isCancelled) { ms in
                 if let ms = ms {
+                    lock.lock()
                     latencies.append(ms)
+                    lock.unlock()
                 }
                 next(index + 1)
             }
@@ -61,7 +75,14 @@ enum TcpPingTest {
         next(0)
     }
 
-    private static func singleTcpPing(ip: String, port: Int, timeoutMs: Int, completion: @escaping (Double?) -> Void) {
+    private static func singleTcpPing(
+        ip: String,
+        port: Int,
+        timeoutMs: Int,
+        isCancelled: @escaping () -> Bool,
+        completion: @escaping (Double?) -> Void
+    ) {
+        let effectiveTimeout = max(50, timeoutMs)
         guard let nwPort = NWEndpoint.Port(rawValue: UInt16(clamping: port)) else {
             completion(nil)
             return
@@ -74,6 +95,7 @@ enum TcpPingTest {
         let lock = NSLock()
         var finished = false
 
+        // 单次生效：无论 .ready / .failed / .waiting / timeout / 取消，completion 只回调一次
         func finish(_ value: Double?) {
             lock.lock()
             let shouldFinish = !finished
@@ -88,7 +110,8 @@ enum TcpPingTest {
         let timeout = DispatchWorkItem {
             finish(nil)
         }
-        pingQueue.asyncAfter(deadline: .now() + .milliseconds(max(50, timeoutMs)), execute: timeout)
+        // 独立全局队列触发超时，保证回调队列繁忙时也能按时返回
+        timeoutQueue.asyncAfter(deadline: .now() + .milliseconds(effectiveTimeout), execute: timeout)
 
         connection.stateUpdateHandler = { state in
             switch state {
@@ -98,6 +121,13 @@ enum TcpPingTest {
                 let ms = Double(elapsedNs) / 1_000_000.0
                 let rounded = (ms * 100).rounded() / 100
                 finish(rounded > 9999 ? nil : rounded)
+            case .waiting:
+                // 等待网络恢复时不立即失败；若已取消或已超过超时时间，则立刻结束避免悬挂
+                let elapsedMs = Double(DispatchTime.now().uptimeNanoseconds &- startTime) / 1_000_000.0
+                if isCancelled() || elapsedMs >= Double(effectiveTimeout) {
+                    timeout.cancel()
+                    finish(nil)
+                }
             case .failed, .cancelled:
                 timeout.cancel()
                 finish(nil)
