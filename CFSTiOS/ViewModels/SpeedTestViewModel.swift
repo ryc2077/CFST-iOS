@@ -80,6 +80,10 @@ final class SpeedTestViewModel: ObservableObject {
         get { store.port }
         set { store.port = newValue }
     }
+    var ipMode: IPMode {
+        get { store.ipMode }
+        set { store.ipMode = newValue }
+    }
     var useIpv6: Bool {
         get { store.useIpv6 }
         set { store.useIpv6 = newValue }

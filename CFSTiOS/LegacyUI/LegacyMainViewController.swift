@@ -15,6 +15,7 @@ final class LegacyMainViewController: UIViewController, UITableViewDataSource, U
     private let progressView = UIProgressView(progressViewStyle: .default)
     private let progressTextLabel = UILabel()
     private let sortControl = UISegmentedControl(items: ["速度优先", "延迟优先"])
+    private let ipModeControl = UISegmentedControl(items: ["IPv4", "IPv6", "双栈"])
     private let probeLabel = UILabel()
 
     private let controlStack = UIStackView()
@@ -95,6 +96,7 @@ final class LegacyMainViewController: UIViewController, UITableViewDataSource, U
 
         setupStatusCard()
         setupControlRow()
+        setupModeRow()
         setupActionRow()
         setupResultHeader()
         setupFilterBar()
@@ -109,20 +111,16 @@ final class LegacyMainViewController: UIViewController, UITableViewDataSource, U
 
         bestIpLabel.font = UIFont.systemFont(ofSize: 12, weight: .semibold)
         bestIpLabel.textColor = LegacyTheme.textPrimary
-        bestIpLabel.textAlignment = .right
+        bestIpLabel.textAlignment = .left
         bestIpLabel.numberOfLines = 1
-        bestIpLabel.lineBreakMode = .byTruncatingMiddle
-        bestIpLabel.setContentCompressionResistancePriority(UILayoutPriority(750), for: .horizontal)
-
-        let topRow = UIStackView(arrangedSubviews: [statusLabel, bestIpLabel])
-        topRow.axis = .horizontal
-        topRow.spacing = 8
-        topRow.alignment = .center
+        bestIpLabel.adjustsFontSizeToFitWidth = true
+        bestIpLabel.minimumScaleFactor = 0.5
 
         currentIpLabel.font = LegacyTheme.monoFont(11)
         currentIpLabel.textColor = LegacyTheme.textSecondary
         currentIpLabel.numberOfLines = 1
-        currentIpLabel.lineBreakMode = .byTruncatingMiddle
+        currentIpLabel.adjustsFontSizeToFitWidth = true
+        currentIpLabel.minimumScaleFactor = 0.55
 
         progressView.progressTintColor = LegacyTheme.accent
         progressView.trackTintColor = UIColor.white.withAlphaComponent(0.16)
@@ -155,7 +153,7 @@ final class LegacyMainViewController: UIViewController, UITableViewDataSource, U
         probeLabel.lineBreakMode = .byTruncatingMiddle
         probeLabel.isHidden = true
 
-        let contentStack = UIStackView(arrangedSubviews: [topRow, currentIpLabel, progressView, bottomRow, probeLabel])
+        let contentStack = UIStackView(arrangedSubviews: [statusLabel, bestIpLabel, currentIpLabel, progressView, bottomRow, probeLabel])
         contentStack.axis = .vertical
         contentStack.spacing = 8
         contentStack.translatesAutoresizingMaskIntoConstraints = false
@@ -197,6 +195,21 @@ final class LegacyMainViewController: UIViewController, UITableViewDataSource, U
         controlStack.addArrangedSubview(startStopButton)
         controlStack.addArrangedSubview(countryButton)
         headerStack.addArrangedSubview(controlStack)
+    }
+
+    private func setupModeRow() {
+        ipModeControl.selectedSegmentIndex = 0
+        ipModeControl.tintColor = LegacyTheme.accent
+        ipModeControl.backgroundColor = UIColor.white.withAlphaComponent(0.08)
+        if #available(iOS 13.0, *) {
+            ipModeControl.selectedSegmentTintColor = LegacyTheme.accent
+        }
+        ipModeControl.setTitleTextAttributes([NSAttributedString.Key.foregroundColor: UIColor.white], for: .normal)
+        ipModeControl.setTitleTextAttributes([NSAttributedString.Key.foregroundColor: UIColor.white], for: .selected)
+        ipModeControl.translatesAutoresizingMaskIntoConstraints = false
+        ipModeControl.heightAnchor.constraint(equalToConstant: 34).isActive = true
+        ipModeControl.addTarget(self, action: #selector(ipModeChanged(_:)), for: .valueChanged)
+        headerStack.addArrangedSubview(ipModeControl)
     }
 
     private func setupActionRow() {
@@ -313,6 +326,9 @@ final class LegacyMainViewController: UIViewController, UITableViewDataSource, U
         progressView.progressTintColor = store.isTesting ? LegacyTheme.accent : LegacyTheme.green
         progressTextLabel.text = "\(store.progressCurrent)/\(store.progressTotal)"
 
+        ipModeControl.selectedSegmentIndex = store.ipMode.rawValue
+        ipModeControl.isEnabled = !store.isTesting
+
         sortControl.selectedSegmentIndex = store.sortByLatency ? 1 : 0
         sortControl.isEnabled = !store.isTesting
 
@@ -409,6 +425,10 @@ final class LegacyMainViewController: UIViewController, UITableViewDataSource, U
 
     @objc private func sortChanged(_ sender: UISegmentedControl) {
         store.sortByLatency = (sender.selectedSegmentIndex == 1)
+    }
+
+    @objc private func ipModeChanged(_ sender: UISegmentedControl) {
+        store.ipMode = IPMode(rawValue: sender.selectedSegmentIndex) ?? .ipv4
     }
 
     @objc private func chooseCountry() {
@@ -543,8 +563,8 @@ final class LegacyResultCell: UITableViewCell {
         ipLabel.font = LegacyTheme.monoFont(13, weight: .semibold)
         ipLabel.textColor = LegacyTheme.textPrimary
         ipLabel.numberOfLines = 1
-        ipLabel.lineBreakMode = .byTruncatingMiddle
-        ipLabel.setContentCompressionResistancePriority(UILayoutPriority(700), for: .horizontal)
+        ipLabel.adjustsFontSizeToFitWidth = true
+        ipLabel.minimumScaleFactor = 0.5
 
         regionLabel.font = UIFont.systemFont(ofSize: 12, weight: .semibold)
         regionLabel.textColor = LegacyTheme.textPrimary
@@ -557,7 +577,9 @@ final class LegacyResultCell: UITableViewCell {
         regionLabel.heightAnchor.constraint(equalToConstant: 20).isActive = true
         regionLabel.setContentCompressionResistancePriority(UILayoutPriority(760), for: .horizontal)
 
-        let topRow = UIStackView(arrangedSubviews: [rankLabel, ipLabel, regionLabel])
+        let topSpacer = UIView()
+        topSpacer.setContentHuggingPriority(UILayoutPriority(1), for: .horizontal)
+        let topRow = UIStackView(arrangedSubviews: [rankLabel, topSpacer, regionLabel])
         topRow.axis = .horizontal
         topRow.spacing = 8
         topRow.alignment = .center
@@ -576,7 +598,7 @@ final class LegacyResultCell: UITableViewCell {
         metricsStack.addArrangedSubview(lossItem)
         metricsStack.addArrangedSubview(countryItem)
 
-        let vStack = UIStackView(arrangedSubviews: [topRow, metricsStack])
+        let vStack = UIStackView(arrangedSubviews: [topRow, ipLabel, metricsStack])
         vStack.axis = .vertical
         vStack.spacing = 8
         vStack.translatesAutoresizingMaskIntoConstraints = false

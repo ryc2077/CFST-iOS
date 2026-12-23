@@ -36,8 +36,8 @@ struct ContentView: View {
                 ToolbarItem(placement: .navigationBarLeading) {
                     HStack(spacing: 6) {
                         badgeView(
-                            text: vm.useIpv6 ? "IPv6" : "IPv4",
-                            color: vm.useIpv6 ? .purple : .cyan
+                            text: vm.ipMode.title,
+                            color: modeTint(vm.ipMode)
                         )
                         if !vm.targetCountryCode.isEmpty {
                             badgeView(
@@ -99,26 +99,33 @@ struct ContentView: View {
 
     private var statusCard: some View {
         GlassGroup(spacing: 10) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .center, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(vm.statusMessage)
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(alignment: .center, spacing: 8) {
+                    Text(vm.statusMessage)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: .infinity, alignment: .leading)
 
-                        Text(vm.currentIp.isEmpty ? "目标节点：—" : "当前：\(vm.currentIp)")
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.white.opacity(0.72))
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .frame(height: 40, alignment: .center)
+                    Text(vm.ipMode.title)
+                        .font(.caption2.weight(.bold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .foregroundStyle(.white)
+                        .cfstGlassPill(tint: modeTint(vm.ipMode).opacity(0.42), interactive: false)
+                }
 
+                Text(vm.currentIp.isEmpty ? "目标节点：—" : "当前：\(vm.currentIp)")
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.white.opacity(0.72))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.55)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                HStack(spacing: 8) {
                     bestIpPill
+                    Spacer(minLength: 0)
                 }
 
                 ProgressView(value: vm.progressFraction)
@@ -134,13 +141,14 @@ struct ContentView: View {
     private var bestIpPill: some View {
         if let best = vm.filteredResults.first {
             HStack(spacing: 4) {
+                Text("🏆")
+                    .font(.caption)
                 Text(best.countryFlag)
                     .font(.caption)
                 Text(best.ipAddress)
                     .font(.caption2.weight(.semibold).monospaced())
                     .lineLimit(1)
-                    .truncationMode(.middle)
-                    .frame(maxWidth: 108)
+                    .minimumScaleFactor(0.5)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
@@ -155,6 +163,41 @@ struct ContentView: View {
                 .foregroundStyle(.white.opacity(0.75))
                 .cfstGlassPill(tint: .clear, interactive: false)
                 .cfstGlassID("best-ip-empty", in: glassNamespace)
+        }
+    }
+
+    // MARK: - 网络模式一键切换（IPv4 / IPv6 / 双栈）
+
+    private var ipModeSelector: some View {
+        GlassGroup(spacing: 6) {
+            HStack(spacing: 6) {
+                ForEach(IPMode.allCases, id: \.rawValue) { mode in
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.25)) {
+                            vm.ipMode = mode
+                        }
+                    } label: {
+                        Text(mode.title)
+                            .font(.caption.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .foregroundStyle(vm.ipMode == mode ? Color.white : Color.white.opacity(0.78))
+                            .cfstGlassPill(tint: vm.ipMode == mode ? modeTint(mode).opacity(0.5) : .clear, interactive: true)
+                            .cfstGlassID("ipmode-\(mode.rawValue)", in: glassNamespace)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(vm.isTesting)
+                    .accessibilityLabel("网络模式 \(mode.title)")
+                }
+            }
+        }
+    }
+
+    private func modeTint(_ mode: IPMode) -> Color {
+        switch mode {
+        case .ipv4: return .cyan
+        case .ipv6: return .purple
+        case .dualStack: return .teal
         }
     }
 
@@ -207,6 +250,8 @@ struct ContentView: View {
                     .disabled(vm.isTesting)
                 }
             }
+
+            ipModeSelector
 
             GlassGroup(spacing: 10) {
                 HStack(spacing: 10) {
@@ -412,12 +457,6 @@ struct ResultRowView: View {
                         .padding(.vertical, 4)
                         .cfstGlassPill(tint: rank <= 3 ? Color.cyan.opacity(0.45) : .clear, interactive: false)
 
-                    Text(result.ipAddress)
-                        .font(.subheadline.weight(.semibold).monospaced())
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-
                     Spacer(minLength: 4)
 
                     // 国旗 + 机房地区码徽标
@@ -432,6 +471,14 @@ struct ResultRowView: View {
                     .padding(.vertical, 4)
                     .cfstGlassPill(tint: .clear, interactive: false)
                 }
+
+                // IPv4 / IPv6 整行完整显示（长 IPv6 自动缩放，不截断）
+                Text(result.ipAddress)
+                    .font(.subheadline.weight(.semibold).monospaced())
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
                 HStack(alignment: .top) {
                     metricItem(

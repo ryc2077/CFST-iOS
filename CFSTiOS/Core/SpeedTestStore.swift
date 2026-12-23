@@ -170,6 +170,7 @@ final class SpeedTestStore {
         static let speedLimit = "pref_speed_limit"
         static let latencyLimit = "pref_latency_limit"
         static let useIpv6 = "pref_use_ipv6"
+        static let ipMode = "pref_ip_mode"
         static let enableTargetProbe = "pref_enable_target_probe"
         static let targetDomain = "pref_target_domain"
         static let targetWsPath = "pref_target_ws_path"
@@ -221,12 +222,19 @@ final class SpeedTestStore {
     var latencyLimit: Double = 0.0 { didSet { defaults.set(latencyLimit, forKey: Keys.latencyLimit); notifyChange() } }
     var port: Int = 443 { didSet { defaults.set(port, forKey: Keys.port); notifyChange() } }
 
-    var useIpv6: Bool = false {
+    /// 网络协议模式：IPv4 / IPv6 / 双栈（主界面一键切换）
+    var ipMode: IPMode = .ipv4 {
         didSet {
-            defaults.set(useIpv6, forKey: Keys.useIpv6)
+            defaults.set(ipMode.rawValue, forKey: Keys.ipMode)
             refreshAvailableSegments()
             notifyChange()
         }
+    }
+
+    /// 兼容旧接口：是否纯 IPv6 模式
+    var useIpv6: Bool {
+        get { return ipMode == .ipv6 }
+        set { ipMode = newValue ? .ipv6 : .ipv4 }
     }
 
     var useSpecifiedIpSegments: Bool = false {
@@ -370,7 +378,12 @@ final class SpeedTestStore {
             let savedPort = defaults.integer(forKey: Keys.port)
             port = (1...65535).contains(savedPort) ? savedPort : 443
         }
-        useIpv6 = defaults.bool(forKey: Keys.useIpv6)
+        if defaults.object(forKey: Keys.ipMode) != nil {
+            ipMode = IPMode(rawValue: defaults.integer(forKey: Keys.ipMode)) ?? .ipv4
+        } else {
+            // 从旧版本 pref_use_ipv6 迁移
+            ipMode = defaults.bool(forKey: Keys.useIpv6) ? .ipv6 : .ipv4
+        }
         enableTargetProbe = defaults.bool(forKey: Keys.enableTargetProbe)
         targetDomain = defaults.string(forKey: Keys.targetDomain) ?? ""
         targetWsPath = defaults.string(forKey: Keys.targetWsPath) ?? ""
@@ -392,7 +405,7 @@ final class SpeedTestStore {
         speedLimit = 0.0
         latencyLimit = 0.0
         port = 443
-        useIpv6 = false
+        ipMode = .ipv4
         useSpecifiedIpSegments = false
         selectedSpecifiedIpSegments = []
         enableTargetProbe = false
@@ -406,11 +419,22 @@ final class SpeedTestStore {
 
     // MARK: - IP 列表管理
 
+    private func ipv4Text() -> String {
+        return defaults.string(forKey: Keys.ipv4File) ?? builtInIpv4Ranges
+    }
+
+    private func ipv6Text() -> String {
+        return defaults.string(forKey: Keys.ipv6File) ?? builtInIpv6Ranges
+    }
+
     private func currentRawIpText() -> String {
-        if useIpv6 {
-            return defaults.string(forKey: Keys.ipv6File) ?? builtInIpv6Ranges
-        } else {
-            return defaults.string(forKey: Keys.ipv4File) ?? builtInIpv4Ranges
+        switch ipMode {
+        case .ipv4:
+            return ipv4Text()
+        case .ipv6:
+            return ipv6Text()
+        case .dualStack:
+            return ipv4Text() + "\n" + ipv6Text()
         }
     }
 
@@ -422,11 +446,23 @@ final class SpeedTestStore {
             .filter { !$0.isEmpty && !$0.hasPrefix("#") }
         availableIpSegments = segs
 
-        let updateKey = useIpv6 ? Keys.ipv6UpdatedAt : Keys.ipv4UpdatedAt
-        if let savedTime = defaults.string(forKey: updateKey), !savedTime.isEmpty {
-            lastIpUpdateText = "更新于 \(savedTime)"
-        } else {
-            lastIpUpdateText = "内置默认列表 (\(segs.count) 段)"
+        let v4Time = defaults.string(forKey: Keys.ipv4UpdatedAt) ?? ""
+        let v6Time = defaults.string(forKey: Keys.ipv6UpdatedAt) ?? ""
+        switch ipMode {
+        case .ipv4:
+            lastIpUpdateText = v4Time.isEmpty ? "内置默认列表 (\(segs.count) 段)" : "IPv4 更新于 \(v4Time)"
+        case .ipv6:
+            lastIpUpdateText = v6Time.isEmpty ? "内置默认列表 (\(segs.count) 段)" : "IPv6 更新于 \(v6Time)"
+        case .dualStack:
+            if !v4Time.isEmpty && !v6Time.isEmpty {
+                lastIpUpdateText = "IPv4 更新于 \(v4Time) · IPv6 更新于 \(v6Time)"
+            } else if !v4Time.isEmpty {
+                lastIpUpdateText = "IPv4 更新于 \(v4Time) · IPv6 内置默认"
+            } else if !v6Time.isEmpty {
+                lastIpUpdateText = "IPv4 内置默认 · IPv6 更新于 \(v6Time)"
+            } else {
+                lastIpUpdateText = "内置默认列表 (\(segs.count) 段)"
+            }
         }
     }
 
@@ -446,45 +482,71 @@ final class SpeedTestStore {
         isUpdatingIpList = true
         notifyChange()
 
-        let targetURL = useIpv6 ? cloudflareIpv6URL : cloudflareIpv4URL
-        let key = useIpv6 ? Keys.ipv6File : Keys.ipv4File
-        let timeKey = useIpv6 ? Keys.ipv6UpdatedAt : Keys.ipv4UpdatedAt
-        let label = useIpv6 ? "IPv6" : "IPv4"
+        let targets: [Bool]
+        switch ipMode {
+        case .ipv4: targets = [false]
+        case .ipv6: targets = [true]
+        case .dualStack: targets = [false, true]
+        }
+        updateOfficialTargets(targets, index: 0, segmentsTotal: 0, errors: [])
+    }
+
+    private func updateOfficialTargets(_ targets: [Bool], index: Int, segmentsTotal: Int, errors: [String]) {
+        if index >= targets.count {
+            isUpdatingIpList = false
+            refreshAvailableSegments()
+            let modeLabel: String
+            switch ipMode {
+            case .ipv4: modeLabel = "IPv4"
+            case .ipv6: modeLabel = "IPv6"
+            case .dualStack: modeLabel = "IPv4 + IPv6"
+            }
+            if errors.isEmpty {
+                showToast("已更新 \(modeLabel) 官方网段（\(segmentsTotal) 段）")
+            } else if segmentsTotal > 0 {
+                showToast("部分更新：\(errors.joined(separator: "；"))")
+            } else {
+                showToast(errors.joined(separator: "；"))
+            }
+            notifyChange()
+            onIpListUpdate?()
+            return
+        }
+
+        let isIpv6Target = targets[index]
+        let targetURL = isIpv6Target ? cloudflareIpv6URL : cloudflareIpv4URL
+        let key = isIpv6Target ? Keys.ipv6File : Keys.ipv4File
+        let timeKey = isIpv6Target ? Keys.ipv6UpdatedAt : Keys.ipv4UpdatedAt
+        let label = isIpv6Target ? "IPv6" : "IPv4"
 
         URLSession.shared.dataTask(with: targetURL) { [weak self] data, response, error in
             DispatchQueue.main.async {
                 guard let self = self else { return }
-                self.isUpdatingIpList = false
-                let finishUpdate: () -> Void = {
-                    self.notifyChange()
-                    self.onIpListUpdate?()
-                }
+
+                var nextSegments = segmentsTotal
+                var nextErrors = errors
+
                 if let error = error {
-                    self.showToast("更新失败：\(error.localizedDescription)")
-                    finishUpdate()
-                    return
+                    nextErrors.append("更新 \(label) 网段失败：\(error.localizedDescription)")
+                } else if let data = data,
+                          let http = response as? HTTPURLResponse,
+                          (200...299).contains(http.statusCode),
+                          let text = String(data: data, encoding: .utf8) {
+                    let parsed = IpRangeParser.parseIpFile(text)
+                    if parsed.isEmpty {
+                        nextErrors.append("更新 \(label) 网段失败：内容为空")
+                    } else {
+                        self.defaults.set(text, forKey: key)
+                        let formatter = DateFormatter()
+                        formatter.dateFormat = "MM-dd HH:mm"
+                        self.defaults.set(formatter.string(from: Date()), forKey: timeKey)
+                        nextSegments += parsed.count
+                    }
+                } else {
+                    nextErrors.append("更新 \(label) 网段失败：响应异常")
                 }
-                guard let data = data,
-                      let http = response as? HTTPURLResponse,
-                      (200...299).contains(http.statusCode),
-                      let text = String(data: data, encoding: .utf8) else {
-                    self.showToast("更新 \(label) 网段失败：响应异常")
-                    finishUpdate()
-                    return
-                }
-                let parsed = IpRangeParser.parseIpFile(text)
-                guard !parsed.isEmpty else {
-                    self.showToast("更新 \(label) 网段失败：内容为空")
-                    finishUpdate()
-                    return
-                }
-                self.defaults.set(text, forKey: key)
-                let formatter = DateFormatter()
-                formatter.dateFormat = "MM-dd HH:mm"
-                self.defaults.set(formatter.string(from: Date()), forKey: timeKey)
-                self.refreshAvailableSegments()
-                self.showToast("已更新 \(label) 官方网段（\(parsed.count) 段）")
-                finishUpdate()
+
+                self.updateOfficialTargets(targets, index: index + 1, segmentsTotal: nextSegments, errors: nextErrors)
             }
         }.resume()
     }

@@ -15,7 +15,7 @@ final class LegacySettingsViewController: UITableViewController {
         case downloadDuration
         case speedLimit
         case targetCountry
-        case useIpv6
+        case ipMode
         case port
         case useSpecified
         case selectSegments
@@ -32,6 +32,7 @@ final class LegacySettingsViewController: UITableViewController {
     private let stepperCellID = "LegacyStepperCell"
     private let textFieldCellID = "LegacyTextFieldCell"
     private let valueCellID = "LegacyValueCell"
+    private let segmentedCellID = "LegacySegmentedCell"
 
     init(store: SpeedTestStore) {
         self.store = store
@@ -56,6 +57,7 @@ final class LegacySettingsViewController: UITableViewController {
         tableView.register(LegacyStepperCell.self, forCellReuseIdentifier: stepperCellID)
         tableView.register(LegacyTextFieldCell.self, forCellReuseIdentifier: textFieldCellID)
         tableView.register(LegacyValueCell.self, forCellReuseIdentifier: valueCellID)
+        tableView.register(LegacySegmentedCell.self, forCellReuseIdentifier: segmentedCellID)
 
         store.onIpListUpdate = { [weak self] in
             self?.tableView.reloadData()
@@ -83,7 +85,7 @@ final class LegacySettingsViewController: UITableViewController {
         }
         sections.append(downloadRows)
 
-        var ipRows: [Row] = [.targetCountry, .useIpv6, .port, .useSpecified]
+        var ipRows: [Row] = [.targetCountry, .ipMode, .port, .useSpecified]
         if store.useSpecifiedIpSegments {
             ipRows.append(.selectSegments)
         }
@@ -222,10 +224,14 @@ final class LegacySettingsViewController: UITableViewController {
             cell.configure(title: "测速国家筛选", detail: store.targetCountryOption.displayLabel, showsDisclosure: true)
             return cell
 
-        case .useIpv6:
-            let cell = tableView.dequeueReusableCell(withIdentifier: switchCellID, for: indexPath) as! LegacySwitchCell
-            cell.configure(title: "使用 IPv6 网段", isOn: store.useIpv6) { [weak self] isOn in
-                self?.store.useIpv6 = isOn
+        case .ipMode:
+            let cell = tableView.dequeueReusableCell(withIdentifier: segmentedCellID, for: indexPath) as! LegacySegmentedCell
+            cell.configure(
+                title: "网络协议模式",
+                segments: IPMode.allCases.map { $0.title },
+                selectedIndex: store.ipMode.rawValue
+            ) { [weak self] index in
+                self?.store.ipMode = IPMode(rawValue: index) ?? .ipv4
                 self?.tableView.reloadData()
             }
             return cell
@@ -435,6 +441,66 @@ final class LegacySwitchCell: UITableViewCell {
 
     @objc private func switchChanged() {
         onToggle?(switchView.isOn)
+    }
+}
+
+// MARK: - Segmented Cell
+
+final class LegacySegmentedCell: UITableViewCell {
+    private let titleLabel = UILabel()
+    private let segmented = UISegmentedControl()
+    private var onChange: ((Int) -> Void)?
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        backgroundColor = LegacyTheme.card
+        selectionStyle = .none
+
+        titleLabel.font = UIFont.systemFont(ofSize: 15)
+        titleLabel.textColor = LegacyTheme.textPrimary
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        segmented.tintColor = LegacyTheme.accent
+        if #available(iOS 13.0, *) {
+            segmented.selectedSegmentTintColor = LegacyTheme.accent
+        }
+        segmented.setTitleTextAttributes([NSAttributedString.Key.foregroundColor: UIColor.white], for: .normal)
+        segmented.setTitleTextAttributes([NSAttributedString.Key.foregroundColor: UIColor.white], for: .selected)
+        segmented.translatesAutoresizingMaskIntoConstraints = false
+        segmented.addTarget(self, action: #selector(segmentChanged), for: .valueChanged)
+
+        contentView.addSubview(titleLabel)
+        contentView.addSubview(segmented)
+
+        NSLayoutConstraint.activate([
+            titleLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 15),
+            titleLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 10),
+            titleLabel.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -10),
+
+            segmented.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 10),
+            segmented.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -12),
+            segmented.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            segmented.topAnchor.constraint(greaterThanOrEqualTo: contentView.topAnchor, constant: 7),
+            segmented.bottomAnchor.constraint(lessThanOrEqualTo: contentView.bottomAnchor, constant: -7)
+        ])
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func configure(title: String, segments: [String], selectedIndex: Int, onChange: @escaping (Int) -> Void) {
+        titleLabel.text = title
+        segmented.removeAllSegments()
+        for (index, segmentTitle) in segments.enumerated() {
+            segmented.insertSegment(withTitle: segmentTitle, at: index, animated: false)
+        }
+        segmented.selectedSegmentIndex = selectedIndex
+        self.onChange = onChange
+    }
+
+    @objc private func segmentChanged() {
+        onChange?(segmented.selectedSegmentIndex)
     }
 }
 

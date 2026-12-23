@@ -463,23 +463,50 @@ final class SpeedTestEngine {
     }
 
     private func collectCandidateIps(ipRanges: [IpRangeParser.IpRange], targetCount: Int) -> [String] {
+        let v4Ranges = ipRanges.filter { !$0.isIpv6 }
+        let v6Ranges = ipRanges.filter { $0.isIpv6 }
+
         var result: [String] = []
         var seen = Set<String>()
+
+        if !v4Ranges.isEmpty && !v6Ranges.isEmpty {
+            // 双栈模式：IPv4 与 IPv6 各采样一半，避免任一侧被网段数量淹没
+            let v4Target = max(1, targetCount / 2)
+            appendSamples(from: v4Ranges, targetCount: v4Target, result: &result, seen: &seen)
+            let v6Target = max(1, targetCount - result.count)
+            appendSamples(from: v6Ranges, targetCount: v6Target, result: &result, seen: &seen)
+        } else if !v6Ranges.isEmpty {
+            appendSamples(from: v6Ranges, targetCount: targetCount, result: &result, seen: &seen)
+        } else {
+            appendSamples(from: v4Ranges, targetCount: targetCount, result: &result, seen: &seen)
+        }
+
+        return result
+    }
+
+    private func appendSamples(
+        from ranges: [IpRangeParser.IpRange],
+        targetCount: Int,
+        result: inout [String],
+        seen: inout Set<String>
+    ) {
+        guard !ranges.isEmpty, targetCount > 0 else { return }
+        var added = 0
         var attempts = 0
         let maxAttempts = max(targetCount * 20, 100)
 
-        while result.count < targetCount && !isStopped() && attempts < maxAttempts {
-            guard let ip = IpRangeParser.getRandomIp(from: ipRanges) else {
+        while added < targetCount && !isStopped() && attempts < maxAttempts {
+            guard let ip = IpRangeParser.getRandomIp(from: ranges) else {
                 attempts += 1
                 continue
             }
             if seen.insert(ip).inserted {
                 result.append(ip)
+                added += 1
             } else {
                 attempts += 1
             }
         }
-        return result
     }
 
     private func pingCandidates(

@@ -190,7 +190,7 @@ extension View {
 
     /// iOS 16–25 的毛玻璃降级：超薄材质 + 着色 + 白色高光描边
     @ViewBuilder
-    private func legacyGlass<S: Shape>(shape: S, tint: Color, interactive: Bool) -> some View {
+    private func legacyGlass<S: InsettableShape>(shape: S, tint: Color, interactive: Bool) -> some View {
         self
             .background(
                 ZStack {

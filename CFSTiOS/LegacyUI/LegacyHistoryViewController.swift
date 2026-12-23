@@ -101,7 +101,7 @@ final class LegacyHistoryViewController: UITableViewController {
         return store.historyBatches.isEmpty ? nil : "共 \(store.historyBatches.count) 个测速批次"
     }
 
-    override func tableView(_ tableView: UITableView, willDisplayHeaderView view: UIView, for section: Int) {
+    override func tableView(_ tableView: UITableView, willDisplayHeaderView view: UIView, forSection section: Int) {
         if let header = view as? UITableViewHeaderFooterView {
             header.textLabel?.textColor = LegacyTheme.textSecondary
             header.contentView.backgroundColor = UIColor.clear
@@ -238,8 +238,9 @@ final class LegacyHistoryResultCell: UITableViewCell {
 
         ipLabel.font = LegacyTheme.monoFont(13)
         ipLabel.textColor = LegacyTheme.textPrimary
-        ipLabel.lineBreakMode = .byTruncatingMiddle
         ipLabel.numberOfLines = 1
+        ipLabel.adjustsFontSizeToFitWidth = true
+        ipLabel.minimumScaleFactor = 0.5
 
         detailLabel.font = UIFont.systemFont(ofSize: 11)
         detailLabel.textColor = LegacyTheme.textSecondary

@@ -84,6 +84,7 @@ struct HistoryView: View {
                                 .font(.caption)
                                 .foregroundStyle(.white.opacity(0.7))
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.6)
                         }
                     }
                     Spacer(minLength: 6)
@@ -135,6 +136,7 @@ struct HistoryView: View {
                         .font(.subheadline.monospaced())
                         .foregroundStyle(.white)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.5)
                     Text("\(item.regionCode) · \(item.countryName)")
                         .font(.caption2)
                         .foregroundStyle(.white.opacity(0.65))

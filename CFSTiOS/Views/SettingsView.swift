@@ -129,10 +129,21 @@ struct SettingsView: View {
 
             Divider().overlay(Color.white.opacity(0.12))
 
-            Toggle("使用 IPv6 网段", isOn: $vm.useIpv6)
-                .font(.subheadline)
-                .foregroundStyle(.white)
-                .tint(.cyan)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("网络协议模式")
+                    .font(.subheadline)
+                    .foregroundStyle(.white)
+                Picker("网络协议模式", selection: $vm.ipMode) {
+                    ForEach(IPMode.allCases, id: \.rawValue) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                Text(vm.ipMode.detail)
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.65))
+            }
 
             Divider().overlay(Color.white.opacity(0.12))
 
