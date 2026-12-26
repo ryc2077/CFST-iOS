@@ -7,12 +7,14 @@ struct TopBarIconButton: View {
     let label: String
     let action: () -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         Button(action: action) {
             Image(systemName: systemName)
                 .font(.system(size: 16, weight: .semibold))
                 .frame(width: 38, height: 38)
-                .foregroundColor(.white)
+                .foregroundColor(CFNewTheme.textPrimary(colorScheme == .dark))
         }
         .cfnewGlassCircle()
         .accessibilityLabel(label)
@@ -52,7 +54,7 @@ struct GlassChip: View {
             .lineLimit(1)
             .padding(.horizontal, 9)
             .padding(.vertical, 4)
-            .foregroundColor(.white)
+            .foregroundColor(CFNewTheme.textPrimary(colorScheme == .dark))
             .cfnewGlassPill(tint: tint ?? CFNewTheme.chipBackground(colorScheme == .dark))
     }
 }
@@ -64,15 +66,19 @@ struct IpModeMenuPill: View {
     let enabled: Bool
     let onSelect: (IPMode) -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
+
     private func dotColor(_ m: IPMode) -> Color {
+        let dark = colorScheme == .dark
         switch m {
-        case .ipv4: return .cyan
-        case .ipv6: return Color(hex: 0xA78BFA)
-        case .dualStack: return Color(hex: 0x2DD4BF)
+        case .ipv4: return dark ? Color(hex: 0x22D3EE) : Color(hex: 0x0891B2)
+        case .ipv6: return dark ? Color(hex: 0xA78BFA) : Color(hex: 0x7C3AED)
+        case .dualStack: return dark ? Color(hex: 0x2DD4BF) : Color(hex: 0x0D9488)
         }
     }
 
     var body: some View {
+        let dark = colorScheme == .dark
         Menu {
             ForEach(IPMode.allCases, id: \.rawValue) { item in
                 Button {
@@ -97,7 +103,7 @@ struct IpModeMenuPill: View {
                     .font(.system(size: 10, weight: .bold))
                     .opacity(0.75)
             }
-            .foregroundColor(.white)
+            .foregroundColor(CFNewTheme.textPrimary(dark))
             .padding(.horizontal, 11)
             .padding(.vertical, 7)
         }
@@ -115,7 +121,10 @@ struct CountryPickerPill: View {
     let enabled: Bool
     let onSelect: (String) -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
+        let dark = colorScheme == .dark
         Menu {
             ForEach(ColoCountryMapper.selectableCountries) { option in
                 Button {
@@ -138,7 +147,7 @@ struct CountryPickerPill: View {
                     .font(.system(size: 10, weight: .bold))
                     .opacity(0.75)
             }
-            .foregroundColor(.white)
+            .foregroundColor(CFNewTheme.textPrimary(dark))
             .padding(.horizontal, 11)
             .padding(.vertical, 7)
         }
@@ -155,7 +164,10 @@ struct ProbeTargetPickerPill: View {
     let enabled: Bool
     let onSelect: (ProbeTarget) -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
+        let dark = colorScheme == .dark
         Menu {
             ForEach(ProbeTarget.allCases) { target in
                 Button {
@@ -177,11 +189,11 @@ struct ProbeTargetPickerPill: View {
                     .font(.system(size: 10, weight: .bold))
                     .opacity(0.75)
             }
-            .foregroundColor(.white)
+            .foregroundColor(CFNewTheme.textPrimary(dark))
             .padding(.horizontal, 11)
             .padding(.vertical, 7)
         }
-        .cfnewGlassPill(tint: Color.cyan.opacity(0.18))
+        .cfnewGlassPill(tint: Color.cyan.opacity(dark ? 0.18 : 0.14))
         .disabled(!enabled)
         .accessibilityLabel("测速服务 \(selected.displayName)")
     }
@@ -195,11 +207,14 @@ struct MetricColumn: View {
     let valueColor: Color
     var alignTrailing: Bool = false
 
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
+        let dark = colorScheme == .dark
         VStack(alignment: alignTrailing ? .trailing : .leading, spacing: 3) {
             Text(title)
                 .font(.system(size: 10, weight: .medium))
-                .foregroundColor(.white.opacity(0.72))
+                .foregroundColor(CFNewTheme.textSecondary(dark))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             Text(value)
@@ -268,7 +283,7 @@ struct CandidateScoreRing: View {
         ZStack {
             Circle()
                 .trim(from: 0, to: 0.75)
-                .stroke(Color.white.opacity(0.14), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .stroke(CFNewTheme.ringTrack(dark), style: StrokeStyle(lineWidth: 3, lineCap: .round))
                 .rotationEffect(.degrees(135))
             if fraction > 0 {
                 Circle()
@@ -278,7 +293,7 @@ struct CandidateScoreRing: View {
             }
             Text(dead ? "0速" : "\(score)")
                 .font(.system(size: 10, weight: .bold, design: .monospaced))
-                .foregroundColor(dead ? .white.opacity(0.5) : .white)
+                .foregroundColor(dead ? CFNewTheme.textTertiary(dark) : CFNewTheme.textPrimary(dark))
                 .minimumScaleFactor(0.6)
                 .lineLimit(1)
         }
@@ -329,7 +344,7 @@ struct HeroWaveformStrip: View {
         .frame(height: 40)
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.black.opacity(0.10))
+                .fill(Color.adaptive(light: 0x141C30, lightAlpha: 0.06, dark: 0x000000, darkAlpha: 0.10))
         )
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
@@ -341,13 +356,20 @@ struct ToastView: View {
     let message: String
 
     var body: some View {
+        // 浅色 / 深色都用不透明的深墨胶囊 + 亮白字，始终 ≥ 12:1
         Text(message)
             .font(.system(size: 14, weight: .medium))
-            .foregroundColor(.white)
+            .foregroundColor(Color(hex: 0xF5F7FF))
             .multilineTextAlignment(.center)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .cfnewGlassPill(tint: Color.black.opacity(0.42))
+            .background(
+                Capsule()
+                    .fill(Color(hex: 0x141C30, alpha: 0.92))
+                    .overlay(
+                        Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8)
+                    )
+            )
             .padding(.horizontal, 24)
     }
 }
@@ -358,6 +380,8 @@ struct SettingsSectionCard<Content: View>: View {
     let title: String
     let content: Content
 
+    @Environment(\.colorScheme) private var colorScheme
+
     init(title: String, @ViewBuilder content: () -> Content) {
         self.title = title
         self.content = content()
@@ -367,7 +391,7 @@ struct SettingsSectionCard<Content: View>: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
                 .font(.system(size: 13, weight: .bold))
-                .foregroundColor(.white.opacity(0.86))
+                .foregroundColor(CFNewTheme.textPrimary(colorScheme == .dark))
             content
         }
         .padding(14)
@@ -382,22 +406,25 @@ struct SelectableRow: View {
     let selected: Bool
     let action: () -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
+        let dark = colorScheme == .dark
         Button(action: action) {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: selected ? "largecircle.fill.circle" : "circle")
                     .font(.system(size: 16, weight: .medium))
-                    .foregroundColor(selected ? Color.cyan : .white.opacity(0.55))
+                    .foregroundColor(selected ? CFNewTheme.primary(dark) : CFNewTheme.textTertiary(dark))
                     .padding(.top, 1)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                         .font(.system(size: 14, weight: selected ? .bold : .semibold))
-                        .foregroundColor(.white)
+                        .foregroundColor(CFNewTheme.textPrimary(dark))
                         .multilineTextAlignment(.leading)
                     if let subtitle = subtitle, !subtitle.isEmpty {
                         Text(subtitle)
                             .font(.system(size: 11))
-                            .foregroundColor(.white.opacity(0.66))
+                            .foregroundColor(CFNewTheme.textSecondary(dark))
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                     }

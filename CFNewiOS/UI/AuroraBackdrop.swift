@@ -79,20 +79,22 @@ func auroraPalette(for mood: AuroraMood, dark: Bool) -> AuroraPalette {
 /// Hero 连接卡片的玻璃底色（叠加在模糊极光之上）
 func heroGlassTint(for mood: AuroraMood, dark: Bool) -> Color {
     if dark {
+        // 深色玻璃卡：深午夜底 + 氛围微染色（≈ Color(white: 0.12).opacity(0.58)）
         switch mood {
-        case .idle: return Color(hex: 0x0A111C, alpha: 0.52)
+        case .idle: return Color(white: 0.12).opacity(0.58)
         case .busy: return Color(hex: 0x150F3A, alpha: 0.60)
         case .connected: return Color(hex: 0x04231A, alpha: 0.60)
         case .keep: return Color(hex: 0x2E2008, alpha: 0.60)
         case .error: return Color(hex: 0x330D15, alpha: 0.62)
         }
     }
+    // 浅色玻璃卡：清透霜白 0.68–0.78，保证深墨文字 ≥ 7:1
     switch mood {
-    case .idle: return Color.white.opacity(0.56)
-    case .busy: return Color(hex: 0xEFEAFF, alpha: 0.62)
-    case .connected: return Color(hex: 0xE9FBF2, alpha: 0.62)
-    case .keep: return Color(hex: 0xFFF6E0, alpha: 0.64)
-    case .error: return Color(hex: 0xFFECEE, alpha: 0.64)
+    case .idle: return Color.white.opacity(0.72)
+    case .busy: return Color(hex: 0xFAF8FF, alpha: 0.74)
+    case .connected: return Color(hex: 0xF4FDF9, alpha: 0.74)
+    case .keep: return Color(hex: 0xFFFBF2, alpha: 0.76)
+    case .error: return Color(hex: 0xFFF5F6, alpha: 0.76)
     }
 }
 
@@ -131,21 +133,23 @@ struct AuroraBackdrop: View {
         let pB = time * 0.083 + 1.7
         let pC = time * 0.064 + 3.4
 
+        // 浅色模式光团更柔和，保证直接叠在背景上的说明文字仍 ≥ 4.5:1
+        let k: Double = palette.dark ? 1.0 : 0.62
         drawBlob(&context, size: size,
                  center: CGPoint(x: size.width * (0.20 + 0.10 * sin(pA)), y: size.height * (0.16 + 0.07 * cos(pA))),
-                 radius: radius, color: palette.blobA, alpha: 0.62)
+                 radius: radius, color: palette.blobA, alpha: 0.62 * k)
         drawBlob(&context, size: size,
                  center: CGPoint(x: size.width * (0.82 + 0.09 * cos(pB)), y: size.height * (0.28 + 0.09 * sin(pB))),
-                 radius: radius, color: palette.blobB, alpha: 0.52)
+                 radius: radius, color: palette.blobB, alpha: 0.52 * k)
         drawBlob(&context, size: size,
                  center: CGPoint(x: size.width * (0.30 + 0.12 * cos(pC)), y: size.height * (0.72 + 0.08 * sin(pC))),
-                 radius: radius, color: palette.blobC, alpha: 0.50)
+                 radius: radius, color: palette.blobC, alpha: 0.50 * k)
         drawBlob(&context, size: size,
                  center: CGPoint(x: size.width * (0.78 + 0.10 * sin(pC + 1.2)), y: size.height * (0.84 + 0.07 * cos(pA + 0.6))),
-                 radius: radius * 0.86, color: palette.blobD, alpha: 0.46)
+                 radius: radius * 0.86, color: palette.blobD, alpha: 0.46 * k)
         drawBlob(&context, size: size,
                  center: CGPoint(x: size.width * (0.52 + 0.14 * sin(pB + 2.1)), y: size.height * (0.50 + 0.12 * cos(pC + 0.4))),
-                 radius: radius * 0.72, color: palette.accent, alpha: palette.dark ? 0.20 : 0.16)
+                 radius: radius * 0.72, color: palette.accent, alpha: palette.dark ? 0.20 : 0.10)
     }
 
     private func drawBlob(_ context: inout GraphicsContext, size: CGSize, center: CGPoint, radius: CGFloat, color: Color, alpha: Double) {

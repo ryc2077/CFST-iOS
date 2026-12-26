@@ -69,10 +69,10 @@ struct HistoryView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("切换记录")
                     .font(.system(size: 20, weight: .heavy))
-                    .foregroundColor(.white)
+                    .foregroundColor(CFNewTheme.textPrimary(dark))
                 Text("共 \(state.switchHistory.count) 条 · ⭐ 收藏 \(state.favoriteIps.count) 个")
                     .font(.system(size: 11))
-                    .foregroundColor(.white.opacity(0.7))
+                    .foregroundColor(CFNewTheme.textSecondary(dark))
             }
             Spacer(minLength: 0)
             let currentEmpty = (selectedTab == 0) ? state.switchHistory.isEmpty : state.favoriteIps.isEmpty
@@ -112,11 +112,11 @@ struct HistoryView: View {
                     .font(.system(size: 12, weight: .medium))
                     .opacity(0.8)
             }
-            .foregroundColor(.white)
+            .foregroundColor(CFNewTheme.textPrimary(dark))
             .frame(maxWidth: .infinity)
             .padding(.vertical, 10)
         }
-        .cfnewGlassPill(tint: selected ? (index == 0 ? Color.cyan.opacity(0.32) : Color(hex: 0xFFC107, alpha: 0.30)) : Color.white.opacity(0.10))
+        .cfnewGlassPill(tint: selected ? (index == 0 ? Color.cyan.opacity(dark ? 0.32 : 0.22) : Color(hex: 0xFFC107, alpha: dark ? 0.30 : 0.22)) : CFNewTheme.tabUnselected(dark))
     }
 
     // MARK: - 切换历史
@@ -149,10 +149,10 @@ struct HistoryView: View {
         VStack(spacing: 6) {
             Text(title)
                 .font(.system(size: 15, weight: .bold))
-                .foregroundColor(.white)
+                .foregroundColor(CFNewTheme.textPrimary(dark))
             Text(subtitle)
                 .font(.system(size: 12))
-                .foregroundColor(.white.opacity(0.7))
+                .foregroundColor(CFNewTheme.textSecondary(dark))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -186,10 +186,10 @@ private struct HistoryRecordCard: View {
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(record.formattedTime)
                         .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        .foregroundColor(.white.opacity(0.7))
+                        .foregroundColor(CFNewTheme.textSecondary(dark))
                     Text(dead ? "0速" : "\(score)分")
                         .font(.system(size: 12, weight: .bold))
-                        .foregroundColor(dead ? .white.opacity(0.5) : CFNewTheme.scoreTierColor(score: score, dead: dead, dark: dark))
+                        .foregroundColor(dead ? CFNewTheme.textTertiary(dark) : CFNewTheme.scoreTierColor(score: score, dead: dead, dark: dark))
                 }
             }
 
@@ -197,7 +197,7 @@ private struct HistoryRecordCard: View {
                 HStack(spacing: 6) {
                     Text("\(record.countryFlag) \(record.countryName) · \(record.regionCode.isEmpty ? "N/A" : record.regionCode.uppercased())")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(.white)
+                        .foregroundColor(CFNewTheme.textPrimary(dark))
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                     Spacer(minLength: 0)
@@ -207,18 +207,18 @@ private struct HistoryRecordCard: View {
                         Image(systemName: favorited ? "star.fill" : "star")
                             .font(.system(size: 14, weight: .semibold))
                             .frame(width: 30, height: 30)
-                            .foregroundColor(favorited ? Color(hex: 0xFFC107) : .white)
+                            .foregroundColor(favorited ? CFNewTheme.favorite(dark) : CFNewTheme.textSecondary(dark))
                     }
                     .cfnewGlassCircle(tint: CFNewTheme.chipBackground(dark))
                     .accessibilityLabel(favorited ? "已收藏，点按取消" : "收藏这个 IP")
                 }
                 Text("新 IP：\(record.toIp)")
                     .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                    .foregroundColor(.white)
+                    .foregroundColor(CFNewTheme.textPrimary(dark))
                     .fixedSize(horizontal: false, vertical: true)
                 Text(record.fromIp.isEmpty ? "旧 IP：—（首次连接）" : "旧 IP：\(record.fromIp)")
                     .font(.system(size: 11, design: .monospaced))
-                    .foregroundColor(.white.opacity(0.62))
+                    .foregroundColor(CFNewTheme.textSecondary(dark))
                     .lineLimit(1)
             }
 
@@ -232,7 +232,7 @@ private struct HistoryRecordCard: View {
                 if record.packetLoss > 0 {
                     Text(String(format: "丢包 %.0f%%", record.packetLoss))
                         .font(.system(size: 11))
-                        .foregroundColor(.white.opacity(0.66))
+                        .foregroundColor(CFNewTheme.textSecondary(dark))
                 }
             }
 
@@ -240,18 +240,18 @@ private struct HistoryRecordCard: View {
                 if !record.nodeRemark.isEmpty {
                     Text("节点 \(record.nodeRemark)")
                         .font(.system(size: 10))
-                        .foregroundColor(.white.opacity(0.6))
+                        .foregroundColor(CFNewTheme.textTertiary(dark))
                         .lineLimit(1)
                 }
                 if !record.networkLabel.isEmpty {
                     Text("· \(record.networkLabel)")
                         .font(.system(size: 10))
-                        .foregroundColor(.white.opacity(0.6))
+                        .foregroundColor(CFNewTheme.textTertiary(dark))
                 }
                 if !record.targetCountryLabel.isEmpty {
                     Text("· 目标 \(record.targetCountryLabel)")
                         .font(.system(size: 10))
-                        .foregroundColor(.white.opacity(0.6))
+                        .foregroundColor(CFNewTheme.textTertiary(dark))
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
@@ -260,7 +260,7 @@ private struct HistoryRecordCard: View {
                 } label: {
                     Image(systemName: "trash")
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(.white.opacity(0.55))
+                        .foregroundColor(CFNewTheme.textTertiary(dark))
                         .frame(width: 28, height: 28)
                 }
                 .buttonStyle(PlainButtonStyle())
@@ -289,11 +289,11 @@ private struct FavoriteCard: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("\(fav.countryFlag) \(fav.countryName)")
                         .font(.system(size: 14, weight: .bold))
-                        .foregroundColor(.white)
+                        .foregroundColor(CFNewTheme.textPrimary(dark))
                         .lineLimit(1)
                     Text("端口 :\(fav.port) · \(fav.regionDisplayLabel)")
                         .font(.system(size: 11, design: .monospaced))
-                        .foregroundColor(.white.opacity(0.68))
+                        .foregroundColor(CFNewTheme.textSecondary(dark))
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                 }
@@ -301,23 +301,23 @@ private struct FavoriteCard: View {
                 VStack(alignment: .trailing, spacing: 3) {
                     Text(dead ? "0速" : "\(fav.score)分")
                         .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(dead ? .white.opacity(0.5) : CFNewTheme.scoreTierColor(score: fav.score, dead: dead, dark: dark))
+                        .foregroundColor(dead ? CFNewTheme.textTertiary(dark) : CFNewTheme.scoreTierColor(score: fav.score, dead: dead, dark: dark))
                     Text(fav.formattedTime)
                         .font(.system(size: 10, design: .monospaced))
-                        .foregroundColor(.white.opacity(0.6))
+                        .foregroundColor(CFNewTheme.textTertiary(dark))
                 }
             }
 
             Text(fav.ip)
                 .font(.system(size: 15, weight: .bold, design: .monospaced))
-                .foregroundColor(.white)
+                .foregroundColor(CFNewTheme.textPrimary(dark))
                 .lineLimit(2)
                 .minimumScaleFactor(0.7)
 
             HStack(spacing: 8) {
                 Text(fav.probeLabel)
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(.white)
+                    .foregroundColor(CFNewTheme.textPrimary(dark))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background(CFNewTheme.chipBackground(dark))
@@ -332,12 +332,12 @@ private struct FavoriteCard: View {
 
             Text("📶 \(fav.envLabel)")
                 .font(.system(size: 11))
-                .foregroundColor(.white.opacity(0.72))
+                .foregroundColor(CFNewTheme.textSecondary(dark))
 
             if !fav.note.isEmpty {
                 Text("备注：\(fav.note)")
                     .font(.system(size: 11))
-                    .foregroundColor(.white.opacity(0.72))
+                    .foregroundColor(CFNewTheme.textSecondary(dark))
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -354,7 +354,7 @@ private struct FavoriteCard: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 4)
                 }
-                .cfnewProminentButton(tint: Color(hex: 0x0EA5E9))
+                .cfnewProminentButton(tint: CFNewTheme.accentBlue(dark))
 
                 Button {
                     store.removeFavorite(fav.id)
@@ -362,7 +362,7 @@ private struct FavoriteCard: View {
                     Image(systemName: "trash")
                         .font(.system(size: 14, weight: .medium))
                         .frame(width: 40, height: 38)
-                        .foregroundColor(.white)
+                        .foregroundColor(CFNewTheme.textPrimary(dark))
                 }
                 .cfnewGlassCircle()
                 .accessibilityLabel("删除收藏 \(fav.ip)")

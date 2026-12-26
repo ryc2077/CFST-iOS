@@ -84,8 +84,11 @@ struct ContentView: View {
 
 private struct MainTopBarView: View {
     @EnvironmentObject private var store: AppStore
+    @Environment(\.colorScheme) private var colorScheme
     let onOpenHistory: () -> Void
     let onOpenSettings: () -> Void
+
+    private var dark: Bool { colorScheme == .dark }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -96,10 +99,10 @@ private struct MainTopBarView: View {
             )
             Text("CFNew 优选")
                 .font(.system(size: 20, weight: .heavy))
-                .foregroundColor(.white)
+                .foregroundColor(CFNewTheme.textPrimary(dark))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .shadow(color: Color.black.opacity(0.25), radius: 4, x: 0, y: 1)
+                .shadow(color: dark ? Color.black.opacity(0.35) : Color.white.opacity(0.55), radius: 4, x: 0, y: 1)
             Spacer(minLength: 4)
             TopBarIconButton(systemName: "clock.arrow.circlepath", label: "切换记录", action: onOpenHistory)
             TopBarIconButton(systemName: "gearshape", label: "设置", action: onOpenSettings)
@@ -141,7 +144,7 @@ private struct SubscriptionCardView: View {
                     .foregroundColor(CFNewTheme.primary(dark))
                 Text("订阅")
                     .font(.system(size: 14, weight: .bold))
-                    .foregroundColor(.white)
+                    .foregroundColor(CFNewTheme.textPrimary(dark))
                 Spacer(minLength: 0)
                 TonalPill(
                     text: state.nodes.isEmpty ? "未拉取" : "\(state.nodes.count) 个节点",
@@ -172,7 +175,7 @@ private struct SubscriptionCardView: View {
                     set: { store.setSubscriptionUrl($0) }
                 ))
                 .font(.system(size: 13, design: .monospaced))
-                .foregroundColor(.white)
+                .foregroundColor(CFNewTheme.textPrimary(dark))
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled(true)
                 .keyboardType(.URL)
@@ -182,26 +185,31 @@ private struct SubscriptionCardView: View {
                 .padding(.vertical, 11)
                 .background(
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(Color.black.opacity(dark ? 0.26 : 0.06))
+                        .fill(CFNewTheme.fieldFill(dark))
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8)
+                        .strokeBorder(CFNewTheme.fieldStroke(dark), lineWidth: 0.8)
                 )
 
-                if state.nodes.isEmpty {
-                    Button {
+                // 从剪贴板粘贴订阅链接（紧凑圆形霜白按钮 + 自适应深墨图标，固定 38×38 不被压缩）
+                Button {
+                    let pasted = (UIPasteboard.general.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    if pasted.isEmpty {
+                        store.toast("剪贴板里没有可粘贴的链接")
+                    } else {
+                        store.setSubscriptionUrl(pasted)
                         dismissKeyboard()
-                        store.fetchSubscription()
-                    } label: {
-                        Image(systemName: "arrow.triangle.2.circlepath")
-                            .font(.system(size: 16, weight: .bold))
-                            .frame(width: 42, height: 42)
-                            .foregroundColor(.white)
-                            .cfnewProminentButton(tint: Color.cyan)
                     }
-                    .disabled(state.isFetchingSubscription)
+                } label: {
+                    Image(systemName: "doc.on.clipboard")
+                        .font(.system(size: 15, weight: .semibold))
+                        .frame(width: 38, height: 38)
+                        .foregroundColor(CFNewTheme.textPrimary(dark))
                 }
+                .cfnewGlassCircle(tint: CFNewTheme.chipBackground(dark))
+                .fixedSize()
+                .accessibilityLabel("粘贴剪贴板里的订阅链接")
             }
 
             Button {
@@ -223,12 +231,12 @@ private struct SubscriptionCardView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 2)
             }
-            .cfnewProminentButton(tint: Color(hex: 0x0EA5E9))
+            .cfnewProminentButton(tint: CFNewTheme.accentBlue(dark))
             .disabled(state.isFetchingSubscription)
 
             Text(state.subscriptionSummary)
                 .font(.system(size: 12))
-                .foregroundColor(.white.opacity(0.72))
+                .foregroundColor(CFNewTheme.textSecondary(dark))
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -277,29 +285,29 @@ private struct SubscriptionCardView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(selected.displayName)
                             .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(.white)
+                            .foregroundColor(CFNewTheme.textPrimary(dark))
                             .lineLimit(1)
                         Text("Host/SNI: \(selected.tlsServerName) · :\(selected.port) · WS \(String(selected.path.prefix(26)))")
                             .font(.system(size: 10, design: .monospaced))
-                            .foregroundColor(.white.opacity(0.62))
+                            .foregroundColor(CFNewTheme.textSecondary(dark))
                             .lineLimit(1)
                     }
                     Spacer(minLength: 0)
                 } else {
                     Text("尚未拉取节点 — 请先填写订阅链接")
                         .font(.system(size: 14))
-                        .foregroundColor(.white.opacity(0.62))
+                        .foregroundColor(CFNewTheme.textSecondary(dark))
                     Spacer(minLength: 0)
                 }
                 Image(systemName: "chevron.down")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.66))
+                    .foregroundColor(CFNewTheme.textSecondary(dark))
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .background(
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(CFNewTheme.surfaceContainerHigh(dark).opacity(0.60))
+                    .fill(CFNewTheme.surfaceContainerHigh(dark).opacity(dark ? 0.60 : 0.70))
             )
         }
         .disabled(disabled)
@@ -324,12 +332,12 @@ private struct SubscriptionCardView: View {
                     )
                     Text(selected.displayName)
                         .font(.system(size: 14, weight: .bold))
-                        .foregroundColor(.white)
+                        .foregroundColor(CFNewTheme.textPrimary(dark))
                         .lineLimit(1)
                 } else {
                     Text("订阅 · 尚未拉取节点")
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.66))
+                        .foregroundColor(CFNewTheme.textSecondary(dark))
                 }
                 Spacer(minLength: 0)
                 Text("展开")
@@ -370,17 +378,17 @@ private struct HeroConnectionCardView: View {
                         if busy {
                             ProgressView()
                                 .scaleEffect(0.65)
-                                .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                                .progressViewStyle(CircularProgressViewStyle(tint: CFNewTheme.textPrimary(dark)))
                                 .frame(width: 14, height: 14)
                         } else {
                             PulsingStatusDot(
-                                color: connected ? accent : (mood == .error ? CFNewTheme.errorColor(dark) : Color.white.opacity(0.65)),
+                                color: connected ? accent : (mood == .error ? CFNewTheme.errorColor(dark) : CFNewTheme.textTertiary(dark)),
                                 pulsing: connected || mood == .keep
                             )
                         }
                         Text(statusText(state))
                             .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(.white)
+                            .foregroundColor(CFNewTheme.textPrimary(dark))
                             .lineLimit(1)
                     }
                     .padding(.horizontal, 10)
@@ -401,7 +409,7 @@ private struct HeroConnectionCardView: View {
                 HStack(spacing: 8) {
                     Text("测速服务")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.78))
+                        .foregroundColor(CFNewTheme.textSecondary(dark))
                     Spacer(minLength: 0)
                     ProbeTargetPickerPill(
                         selected: state.probeTarget,
@@ -417,12 +425,12 @@ private struct HeroConnectionCardView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("目标机房：\(state.targetCountryOption.displayLabel)")
                             .font(.system(size: 16, weight: .bold))
-                            .foregroundColor(.white)
+                            .foregroundColor(CFNewTheme.textPrimary(dark))
                         Text(state.targetCountryCode.isEmpty
                              ? "将自动优选最快的 Cloudflare IP 并一键直连"
                              : "只优选 \(state.targetCountryOption.displayLabel) 机房，找不到会明确提示并保持/拒绝连接")
                             .font(.system(size: 12))
-                            .foregroundColor(.white.opacity(0.82))
+                            .foregroundColor(CFNewTheme.textSecondary(dark))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -440,19 +448,19 @@ private struct HeroConnectionCardView: View {
                         HStack(spacing: 8) {
                             Text("\(state.optimizeStage.isEmpty ? "优选" : state.optimizeStage)：\(state.progress.status)")
                                 .font(.system(size: 12, weight: .medium))
-                                .foregroundColor(.white.opacity(0.88))
+                                .foregroundColor(CFNewTheme.textPrimary(dark))
                                 .lineLimit(1)
                             Spacer(minLength: 0)
                             if state.progress.total > 0 {
                                 Text("\(state.progress.current)/\(state.progress.total)")
                                     .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                                    .foregroundColor(.white.opacity(0.88))
+                                    .foregroundColor(CFNewTheme.textPrimary(dark))
                             }
                         }
                         if !state.progress.currentIp.isEmpty {
                             Text(state.progress.currentIp)
                                 .font(.system(size: 11, design: .monospaced))
-                                .foregroundColor(.white.opacity(0.72))
+                                .foregroundColor(CFNewTheme.textSecondary(dark))
                                 .lineLimit(1)
                         }
                         ProgressView(value: state.progressFraction)
@@ -479,7 +487,7 @@ private struct HeroConnectionCardView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 16)
                 }
-                .cfnewProminentButton(tint: state.isActiveOrBusy ? Color(hex: 0xE11D48) : Color(hex: 0x0EA5E9))
+                .cfnewProminentButton(tint: state.isActiveOrBusy ? CFNewTheme.accentRose(dark) : CFNewTheme.accentBlue(dark))
 
                 // 「太慢了 · 重测」+「连接保持」并排（连接后显示）
                 if connected {
@@ -491,7 +499,7 @@ private struct HeroConnectionCardView: View {
                                 if state.isOptimizing && state.optimizeStage == SwitchReason.slow.label {
                                     ProgressView()
                                         .scaleEffect(0.7)
-                                        .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                                        .progressViewStyle(CircularProgressViewStyle(tint: CFNewTheme.textPrimary(dark)))
                                         .frame(width: 18, height: 18)
                                 } else {
                                     Image(systemName: "bolt.fill")
@@ -505,7 +513,7 @@ private struct HeroConnectionCardView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
                         }
-                        .cfnewGlassButton(tint: Color(hex: 0xE11D48))
+                        .cfnewGlassButton(tint: CFNewTheme.accentRose(dark))
                         .disabled(state.isOptimizing && state.optimizeStage == SwitchReason.slow.label)
 
                         Button {
@@ -522,7 +530,7 @@ private struct HeroConnectionCardView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
                         }
-                        .cfnewGlassButton(tint: state.keepConnection ? Color(hex: 0xD97706) : Color.white.opacity(0.35))
+                        .cfnewGlassButton(tint: state.keepConnection ? CFNewTheme.warning(dark) : CFNewTheme.textTertiary(dark).opacity(0.45))
                     }
                 }
 
@@ -633,7 +641,7 @@ private struct ActiveIpBlock: View {
             HStack(alignment: .top, spacing: 8) {
                 Text(state.activeIp)
                     .font(.system(size: 20, weight: .bold, design: .monospaced))
-                    .foregroundColor(.white)
+                    .foregroundColor(CFNewTheme.textPrimary(dark))
                     .lineLimit(3)
                     .minimumScaleFactor(0.6)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -647,7 +655,7 @@ private struct ActiveIpBlock: View {
                                 Image(systemName: favorited ? "star.fill" : "star")
                                     .font(.system(size: 14, weight: .semibold))
                                     .frame(width: 32, height: 32)
-                                    .foregroundColor(favorited ? Color(hex: 0xFFC107) : .white)
+                                    .foregroundColor(favorited ? CFNewTheme.favorite(dark) : CFNewTheme.textSecondary(dark))
                             }
                             .cfnewGlassCircle(tint: CFNewTheme.chipBackground(dark))
                             .accessibilityLabel(favorited ? "已收藏，点按取消" : "收藏当前 IP")
@@ -666,12 +674,12 @@ private struct ActiveIpBlock: View {
                 MetricColumn(
                     title: measured ? "\(measuredName) 延迟" : "延迟",
                     value: result.map { String(format: "%.1f ms", $0.effectiveLatencyMs) } ?? "--",
-                    valueColor: result.map { CFNewTheme.latencyAccent($0.effectiveLatencyMs, dark: dark) } ?? .white
+                    valueColor: result.map { CFNewTheme.latencyAccent($0.effectiveLatencyMs, dark: dark) } ?? CFNewTheme.textPrimary(dark)
                 )
                 MetricColumn(
                     title: measured ? "\(measuredName) 下载" : "下载速度",
                     value: result.map { String(format: "%.2f MB/s", $0.effectiveSpeedMBps) } ?? "--",
-                    valueColor: result.map { CFNewTheme.speedAccent($0.effectiveSpeedMBps, dark: dark) } ?? .white
+                    valueColor: result.map { CFNewTheme.speedAccent($0.effectiveSpeedMBps, dark: dark) } ?? CFNewTheme.textPrimary(dark)
                 )
                 CountdownMetricColumn(keepHeld: keepHeld)
             }
@@ -683,7 +691,7 @@ private struct ActiveIpBlock: View {
                     Text("连接保持中 · 仅切网重测")
                         .font(.system(size: 12, weight: .semibold))
                 }
-                .foregroundColor(.white)
+                .foregroundColor(CFNewTheme.textPrimary(dark))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -697,6 +705,7 @@ private struct ActiveIpBlock: View {
 /// 下次自动优选倒计时（每秒刷新）
 private struct CountdownMetricColumn: View {
     @EnvironmentObject private var store: AppStore
+    @Environment(\.colorScheme) private var colorScheme
     let keepHeld: Bool
 
     var body: some View {
@@ -705,7 +714,7 @@ private struct CountdownMetricColumn: View {
             MetricColumn(
                 title: keepHeld ? "连接保持中" : "下次自动优选",
                 value: keepHeld ? "仅切网重测" : formatRemaining(remainMs),
-                valueColor: .white,
+                valueColor: CFNewTheme.textPrimary(colorScheme == .dark),
                 alignTrailing: true
             )
         }
@@ -727,7 +736,10 @@ private struct CountdownMetricColumn: View {
 
 private struct CandidatePoolSection: View {
     @EnvironmentObject private var store: AppStore
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    private var dark: Bool { colorScheme == .dark }
 
     var body: some View {
         let state = store.state
@@ -744,10 +756,10 @@ private struct CandidatePoolSection: View {
             HStack(spacing: 8) {
                 Text("候选池")
                     .font(.system(size: 14, weight: .bold))
-                    .foregroundColor(.white)
+                    .foregroundColor(CFNewTheme.textPrimary(dark))
                 Text(subtitle)
                     .font(.system(size: 11))
-                    .foregroundColor(.white.opacity(0.7))
+                    .foregroundColor(CFNewTheme.textSecondary(dark))
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                 Spacer(minLength: 0)
@@ -763,16 +775,16 @@ private struct CandidatePoolSection: View {
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
-                        .foregroundColor(.white)
+                        .foregroundColor(CFNewTheme.textPrimary(dark))
                     }
-                    .cfnewGlassPill(tint: Color.cyan.opacity(0.20))
+                    .cfnewGlassPill(tint: Color.cyan.opacity(dark ? 0.20 : 0.14))
                 }
             }
 
             if let note = state.rankingNote, !note.isEmpty {
                 Text(note)
                     .font(.system(size: 11))
-                    .foregroundColor(.white.opacity(0.72))
+                    .foregroundColor(CFNewTheme.textSecondary(dark))
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -811,6 +823,7 @@ private struct CandidatePoolSection: View {
 
 private struct CandidateCard: View {
     @EnvironmentObject private var store: AppStore
+    @Environment(\.colorScheme) private var colorScheme
     let rank: Int
     let result: SpeedTestResult
     let active: Bool
@@ -818,6 +831,7 @@ private struct CandidateCard: View {
     var fillWidth: Bool = false
 
     var body: some View {
+        let dark = colorScheme == .dark
         let dead = IpRanker.isDeadSpeed(result)
         Button {
             store.switchToCandidate(result)
@@ -827,15 +841,15 @@ private struct CandidateCard: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("#\(rank)")
                             .font(.system(size: 11, weight: .bold, design: .monospaced))
-                            .foregroundColor(Color(hex: 0x67E8F9))
+                            .foregroundColor(CFNewTheme.rankAccent(dark))
                         if favorited {
                             Text("★")
                                 .font(.system(size: 11, weight: .bold))
-                                .foregroundColor(Color(hex: 0xFFC107))
+                                .foregroundColor(CFNewTheme.favorite(dark))
                         }
                         Text("\(result.countryFlag) \(result.regionCode.isEmpty ? "N/A" : result.regionCode.uppercased())")
                             .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                            .foregroundColor(.white)
+                            .foregroundColor(CFNewTheme.textPrimary(dark))
                             .lineLimit(1)
                     }
                     Spacer(minLength: 0)
@@ -843,26 +857,26 @@ private struct CandidateCard: View {
                 }
                 Text(result.ipAddress)
                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                    .foregroundColor(.white)
+                    .foregroundColor(CFNewTheme.textPrimary(dark))
                     .lineLimit(2)
                     .minimumScaleFactor(0.7)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(metricLine)
                     .font(.system(size: 10, weight: .medium, design: .monospaced))
-                    .foregroundColor(.white.opacity(0.72))
+                    .foregroundColor(CFNewTheme.textSecondary(dark))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 if active {
                     Text("● 当前使用")
                         .font(.system(size: 10, weight: .bold))
-                        .foregroundColor(Color(hex: 0x67E8F9))
+                        .foregroundColor(CFNewTheme.rankAccent(dark))
                         .lineLimit(1)
                 }
             }
             .padding(10)
             .frame(width: fillWidth ? nil : 136, alignment: .leading)
             .frame(maxWidth: fillWidth ? .infinity : nil, alignment: .leading)
-            .cfnewGlassCard(cornerRadius: 20, tint: active ? Color(hex: 0x07302A, alpha: 0.58) : .clear)
+            .cfnewGlassCard(cornerRadius: 20, tint: active ? (dark ? Color(hex: 0x07302A, alpha: 0.58) : Color(hex: 0x0D9488, alpha: 0.16)) : .clear)
         }
         .buttonStyle(PlainButtonStyle())
     }
@@ -880,6 +894,9 @@ private struct CandidateCard: View {
 
 private struct FooterHintView: View {
     @EnvironmentObject private var store: AppStore
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var dark: Bool { colorScheme == .dark }
 
     var body: some View {
         let state = store.state
@@ -901,10 +918,10 @@ private struct FooterHintView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("自动化：\(automation)")
                 .font(.system(size: 11))
-                .foregroundColor(.white.opacity(0.68))
+                .foregroundColor(CFNewTheme.textSecondary(dark))
             Text("\(honestNote)。双阶段真·\(state.probeTarget.displayName) 实测\(state.realProbeEnabled ? "已开启" : "已关闭")：先快筛前 \(RealProbeSpec.topN) 个候选，再经真实节点测 \(state.probeTarget.displayName) 延迟与下载速度；切换 IP 为热重载，不中断代理服务。")
                 .font(.system(size: 11))
-                .foregroundColor(.white.opacity(0.62))
+                .foregroundColor(CFNewTheme.textSecondary(dark))
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 4)

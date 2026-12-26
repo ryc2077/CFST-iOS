@@ -1,5 +1,18 @@
 import SwiftUI
 
+// MARK: - 自适应玻璃表面色（浅色 = 清透霜白卡 + 深墨描边；深色 = 深色玻璃 + 白色高光）
+private enum CFGlassSurface {
+    static let frost = Color.adaptive(light: 0xFFFFFF, lightAlpha: 0.68, dark: 0xFFFFFF, darkAlpha: 0.05)
+    static let tintedBase = Color.adaptive(light: 0xFFFFFF, lightAlpha: 0.50, dark: 0x000000, darkAlpha: 0)
+    static let topHighlight = Color.adaptive(light: 0xFFFFFF, lightAlpha: 0.55, dark: 0xFFFFFF, darkAlpha: 0.18)
+    static let topHighlightClear = Color.adaptive(light: 0xFFFFFF, lightAlpha: 0, dark: 0xFFFFFF, darkAlpha: 0)
+    static let strokeTop = Color.adaptive(light: 0xFFFFFF, lightAlpha: 0.95, dark: 0xFFFFFF, darkAlpha: 0.45)
+    static let strokeMid = Color.adaptive(light: 0x141C30, lightAlpha: 0.12, dark: 0xFFFFFF, darkAlpha: 0.10)
+    static let shadow = Color.adaptive(light: 0x141C30, lightAlpha: 0.14, dark: 0x000000, darkAlpha: 0.26)
+    static let shadowSoft = Color.adaptive(light: 0x141C30, lightAlpha: 0.08, dark: 0x000000, darkAlpha: 0.12)
+    static let label = Color.adaptive(light: 0x141C30, dark: 0xF5F7FF)
+}
+
 // MARK: - iOS 26 液态玻璃支持层
 //
 // 所有原生 Liquid Glass API（glassEffect / GlassEffectContainer / glassEffectID /
@@ -142,15 +155,16 @@ extension View {
                 ZStack {
                     shape.fill(.ultraThinMaterial)
                     if tint == .clear {
-                        shape.fill(Color.white.opacity(0.05))
+                        shape.fill(CFGlassSurface.frost)
                     } else {
-                        shape.fill(tint.opacity(0.35))
+                        shape.fill(CFGlassSurface.tintedBase)
+                        shape.fill(tint.opacity(0.42))
                     }
                     shape.fill(
                         LinearGradient(
                             stops: [
-                                .init(color: Color.white.opacity(0.18), location: 0.0),
-                                .init(color: Color.white.opacity(0.0), location: 0.40)
+                                .init(color: CFGlassSurface.topHighlight, location: 0.0),
+                                .init(color: CFGlassSurface.topHighlightClear, location: 0.38)
                             ],
                             startPoint: .top,
                             endPoint: .bottom
@@ -162,9 +176,9 @@ extension View {
                 shape.strokeBorder(
                     LinearGradient(
                         stops: [
-                            .init(color: Color.white.opacity(0.45), location: 0.0),
-                            .init(color: Color.white.opacity(0.10), location: 0.50),
-                            .init(color: rimTint.opacity(0.22), location: 1.0)
+                            .init(color: CFGlassSurface.strokeTop, location: 0.0),
+                            .init(color: CFGlassSurface.strokeMid, location: 0.50),
+                            .init(color: rimTint.opacity(0.26), location: 1.0)
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
@@ -173,8 +187,8 @@ extension View {
                 )
             )
             .clipShape(shape)
-            .shadow(color: Color.black.opacity(0.26), radius: 12, x: 0, y: 6)
-            .shadow(color: Color.black.opacity(0.12), radius: 2, x: 0, y: 1)
+            .shadow(color: CFGlassSurface.shadow, radius: 12, x: 0, y: 6)
+            .shadow(color: CFGlassSurface.shadowSoft, radius: 2, x: 0, y: 1)
     }
 }
 
@@ -201,18 +215,15 @@ private struct FrostedProminentButtonBody: View {
             .padding(.horizontal, 14)
             .background(
                 ZStack {
-                    Capsule().fill(
-                        LinearGradient(
-                            colors: [tint, tint.opacity(0.72)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
+                    // 实心饱和主色底：白字对主色保持 ≥ 4.5:1（不再用 opacity 渐隐把底变浅）
+                    Capsule().fill(tint)
                     Capsule().fill(
                         LinearGradient(
                             stops: [
-                                .init(color: Color.white.opacity(0.34), location: 0.0),
-                                .init(color: Color.white.opacity(0.0), location: 0.45)
+                                .init(color: Color.white.opacity(0.14), location: 0.0),
+                                .init(color: Color.white.opacity(0.0), location: 0.36),
+                                .init(color: Color.black.opacity(0.0), location: 0.60),
+                                .init(color: Color.black.opacity(0.14), location: 1.0)
                             ],
                             startPoint: .top,
                             endPoint: .bottom
@@ -222,7 +233,7 @@ private struct FrostedProminentButtonBody: View {
                 .overlay(
                     Capsule().strokeBorder(
                         LinearGradient(
-                            colors: [Color.white.opacity(0.65), Color.white.opacity(0.08)],
+                            colors: [Color.white.opacity(0.55), Color.white.opacity(0.08)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
@@ -231,8 +242,8 @@ private struct FrostedProminentButtonBody: View {
                 )
             )
             .clipShape(Capsule())
-            .shadow(color: tint.opacity(isEnabled ? 0.38 : 0.0), radius: 10, x: 0, y: 5)
-            .shadow(color: Color.black.opacity(0.22), radius: 4, x: 0, y: 2)
+            .shadow(color: tint.opacity(isEnabled ? 0.32 : 0.0), radius: 10, x: 0, y: 5)
+            .shadow(color: Color.black.opacity(0.18), radius: 4, x: 0, y: 2)
             .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
             .opacity(isEnabled ? 1.0 : 0.45)
             .animation(.easeOut(duration: 0.16), value: configuration.isPressed)
@@ -254,20 +265,20 @@ private struct FrostedGlassButtonBody: View {
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        let rimTint: Color = (tint == Color.white) ? Color.white : tint
+        let rimTint: Color = (tint == Color.white) ? Color.cyan : tint
         configuration.label
-            .foregroundColor(.white)
+            .foregroundColor(CFGlassSurface.label)
             .padding(.vertical, 10)
             .padding(.horizontal, 14)
             .background(
                 ZStack {
                     Capsule().fill(.ultraThinMaterial)
-                    Capsule().fill(Color.white.opacity(0.07))
+                    Capsule().fill(Color.adaptive(light: 0xFFFFFF, lightAlpha: 0.64, dark: 0xFFFFFF, darkAlpha: 0.07))
                     Capsule().fill(
                         LinearGradient(
                             stops: [
-                                .init(color: Color.white.opacity(0.16), location: 0.0),
-                                .init(color: Color.white.opacity(0.0), location: 0.40)
+                                .init(color: CFGlassSurface.topHighlight, location: 0.0),
+                                .init(color: CFGlassSurface.topHighlightClear, location: 0.38)
                             ],
                             startPoint: .top,
                             endPoint: .bottom
@@ -278,9 +289,9 @@ private struct FrostedGlassButtonBody: View {
                     Capsule().strokeBorder(
                         LinearGradient(
                             stops: [
-                                .init(color: Color.white.opacity(0.45), location: 0.0),
-                                .init(color: Color.white.opacity(0.10), location: 0.50),
-                                .init(color: rimTint.opacity(0.20), location: 1.0)
+                                .init(color: CFGlassSurface.strokeTop, location: 0.0),
+                                .init(color: CFGlassSurface.strokeMid, location: 0.50),
+                                .init(color: rimTint.opacity(0.26), location: 1.0)
                             ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
@@ -290,7 +301,7 @@ private struct FrostedGlassButtonBody: View {
                 )
             )
             .clipShape(Capsule())
-            .shadow(color: Color.black.opacity(0.20), radius: 8, x: 0, y: 4)
+            .shadow(color: CFGlassSurface.shadow, radius: 8, x: 0, y: 4)
             .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
             .opacity(isEnabled ? 1.0 : 0.45)
             .animation(.easeOut(duration: 0.16), value: configuration.isPressed)
