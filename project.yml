@@ -90,3 +90,54 @@ targets:
       - framework: Libbox.xcframework
         embed: true
       - package: Yams
+    postBuildScripts:
+      # sing-box 1.14.11 的 Libbox.xcframework 是 macOS 风格（Versions/A/...）的版本化 framework，
+      # 而 iOS 只接受浅包（shallow bundle：Info.plist、Libbox、Headers、Modules 都在根目录）。
+      # xcodebuild 的 Validate 会拒绝嵌入的版本化 framework（"expected Info.plist at the root level"）。
+      # Libbox 是静态库（ar archive），这里在 Embed 之后把已嵌入的 framework 原地拍平并补一份合规 Info.plist。
+      - name: "Flatten embedded Libbox.framework for iOS shallow bundle"
+        shell: /bin/bash
+        basedOnDependencyAnalysis: false
+        script: |
+          set -euo pipefail
+          flatten_framework() {
+            local FW="$1"
+            [ -d "$FW" ] || return 0
+            if [ ! -d "$FW/Versions" ] && [ -f "$FW/Info.plist" ] && [ ! -L "$FW/Libbox" ]; then
+              echo "already shallow: $FW"
+              return 0
+            fi
+            local TMP SRC
+            TMP="$(mktemp -d)"
+            SRC="$FW/Versions/A"
+            if [ -e "$FW/Versions/Current" ]; then
+              SRC="$FW/Versions/Current"
+            fi
+            if [ -f "$SRC/Libbox" ]; then cp -L "$SRC/Libbox" "$TMP/Libbox"; fi
+            if [ -d "$SRC/Headers" ]; then cp -RL "$SRC/Headers" "$TMP/Headers"; fi
+            if [ -d "$SRC/Modules" ]; then cp -RL "$SRC/Modules" "$TMP/Modules"; fi
+            {
+              printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>'
+              printf '%s\n' '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
+              printf '%s\n' '<plist version="1.0">'
+              printf '%s\n' '<dict>'
+              printf '%s\n' '  <key>CFBundleDevelopmentRegion</key><string>en</string>'
+              printf '%s\n' '  <key>CFBundleExecutable</key><string>Libbox</string>'
+              printf '%s\n' '  <key>CFBundleIdentifier</key><string>com.cfst.libbox</string>'
+              printf '%s\n' '  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>'
+              printf '%s\n' '  <key>CFBundleName</key><string>Libbox</string>'
+              printf '%s\n' '  <key>CFBundlePackageType</key><string>FMWK</string>'
+              printf '%s\n' '  <key>CFBundleShortVersionString</key><string>1.14.11</string>'
+              printf '%s\n' '  <key>CFBundleVersion</key><string>1.14.11</string>'
+              printf '%s\n' '  <key>MinimumOSVersion</key><string>15.0</string>'
+              printf '%s\n' '</dict>'
+              printf '%s\n' '</plist>'
+            } > "$TMP/Info.plist"
+            rm -rf "$FW"
+            mkdir -p "$FW"
+            cp -R "$TMP"/. "$FW"/
+            rm -rf "$TMP"
+            echo "flattened: $FW"
+          }
+          flatten_framework "$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH/Libbox.framework"
+          flatten_framework "$BUILT_PRODUCTS_DIR/Libbox.framework"
