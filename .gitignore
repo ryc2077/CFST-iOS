@@ -1,0 +1,16 @@
+# XcodeGen 生成物（构建时重新生成）
+*.xcodeproj/
+*.xcworkspace/
+build/
+DerivedData/
+xcuserdata/
+
+# sing-box 官方二进制（CI 构建时从官方 release 下载，不入库）
+bin/
+sing-box-*/
+sing-box-*.tar.gz
+
+.DS_Store
+*.dmg
+*.zip
+*.sha256

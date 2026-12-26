@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- 非沙盒、零特殊 entitlements：系统代理通过 /usr/sbin/networksetup（免 root）设置，
+	     TUN 模式通过 osascript「以管理员身份运行」启动，不需要网络扩展 / App Group / 付费证书。 -->
+	<key>com.apple.security.app-sandbox</key>
+	<false/>
+</dict>
+</plist>
