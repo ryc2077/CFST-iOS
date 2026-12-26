@@ -1,0 +1,175 @@
+name: Build CFNew iOS IPA (Dopamine / TrollStore)
+
+on:
+  push:
+    branches: [ cfnew-ios ]
+    paths-ignore:
+      - "**.md"
+  workflow_dispatch:
+
+concurrency:
+  group: cfnew-ios-build
+  cancel-in-progress: true
+
+env:
+  SING_BOX_TAG: v1.14.11
+  SING_BOX_VERSION: "1.14.11"
+  XCODEGEN_VERSION: "2.49.1"
+  LDID_URL: https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_macosx_x86_64
+  LDID_SHA256: d15baf446b7908b202210f3d852e8ba794c6fba4d7f83fe55f9db89b2a2ff9f6
+
+jobs:
+  build-ios:
+    # macos-26-intel: x64 macOS 26 image with Xcode 26.6 (iOS 26.5 SDK) by default.
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository (cfnew-ios branch)
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version and iOS SDK
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcrun --sdk iphoneos --show-sdk-path
+
+      - name: Clone SagerNet/sing-box ${{ env.SING_BOX_TAG }} (source for Libbox)
+        run: |
+          set -euo pipefail
+          if [ ! -d sing-box-src/sing-box/.git ]; then
+            rm -rf sing-box-src && mkdir -p sing-box-src
+            git clone --branch "${SING_BOX_TAG}" --depth 1 https://github.com/SagerNet/sing-box.git sing-box-src/sing-box
+          fi
+          git -C sing-box-src/sing-box describe --tags --exact-match
+          grep -E "^go |^toolchain " sing-box-src/sing-box/go.mod
+
+      - name: Set up Go (version from sing-box go.mod)
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: sing-box-src/sing-box/go.mod
+          cache-dependency-path: sing-box-src/sing-box/go.sum
+
+      - name: Cache Libbox.xcframework (sing-box ${{ env.SING_BOX_TAG }} · ios/arm64)
+        id: libbox-cache
+        uses: actions/cache@v4
+        with:
+          path: Libbox.xcframework
+          key: libbox-${{ env.SING_BOX_TAG }}-ios-arm64-${{ runner.os }}-v1
+
+      - name: Build Libbox.xcframework from official sing-box source
+        if: steps.libbox-cache.outputs.cache-hit != 'true'
+        working-directory: sing-box-src/sing-box
+        run: |
+          set -euo pipefail
+          # Go ARM64 crypto features for iOS (official patch; optional if the Go toolchain already includes the fix)
+          if [ -f .github/patch_go_for_ios.sh ]; then
+            bash .github/patch_go_for_ios.sh || echo "::warning::patch_go_for_ios.sh skipped"
+          fi
+          make VERSION="${SING_BOX_VERSION}" lib_install
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          go run ./cmd/internal/build_libbox -target apple -platform ios/arm64
+          ls -la Libbox.xcframework
+          rm -rf "${GITHUB_WORKSPACE}/Libbox.xcframework"
+          cp -R Libbox.xcframework "${GITHUB_WORKSPACE}/Libbox.xcframework"
+          ls -la "${GITHUB_WORKSPACE}/Libbox.xcframework"
+
+      - name: Verify Libbox.xcframework headers (sing-box 1.14.11 API)
+        run: |
+          set -euo pipefail
+          H="Libbox.xcframework/ios-arm64/Libbox.framework/Headers/Libbox.objc.h"
+          test -f "$H"
+          grep -q "openTun:(id<LibboxTunOptions>" "$H"
+          grep -q "LibboxNewCommandServer" "$H"
+          grep -q "startOrReloadService" "$H"
+          grep -q "usePlatformAutoDetectInterfaceControl" "$H"
+          echo "Libbox headers OK"
+
+      - name: Install XcodeGen (prebuilt release, no Homebrew build)
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/xcodegen.zip "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          rm -rf /tmp/xcodegen-dist && unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen-dist
+          sudo mkdir -p /usr/local/bin /usr/local/share/xcodegen
+          sudo cp /tmp/xcodegen-dist/xcodegen/bin/xcodegen /usr/local/bin/xcodegen
+          sudo chmod +x /usr/local/bin/xcodegen
+          sudo cp -R /tmp/xcodegen-dist/xcodegen/share/xcodegen/ /usr/local/share/xcodegen/
+          xcodegen --version
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned .app (Release · iphoneos · iOS 15.0+)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project CFNew.xcodeproj \
+            -scheme CFNewiOS \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            clean build | tail -n 150
+
+      - name: Verify built bundle layout
+        run: |
+          set -euo pipefail
+          APP="build/DerivedData/Build/Products/Release-iphoneos/CFNewiOS.app"
+          test -d "$APP"
+          ls -la "$APP"
+          test -d "$APP/PlugIns/CFNewTunnel.appex"
+          test -d "$APP/Frameworks/Libbox.framework"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :NSExtension:NSExtensionPointIdentifier" "$APP/PlugIns/CFNewTunnel.appex/Info.plist"
+
+      - name: Download ldid (Procursus) and verify SHA-256
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/ldid "$LDID_URL"
+          echo "${LDID_SHA256}  /tmp/ldid" | shasum -a 256 -c -
+          chmod +x /tmp/ldid
+
+      - name: Sign with ldid (ad-hoc nested code + preserved entitlements)
+        run: |
+          set -euo pipefail
+          APP="build/DerivedData/Build/Products/Release-iphoneos/CFNewiOS.app"
+          APPEX="$APP/PlugIns/CFNewTunnel.appex"
+          # 1) ad-hoc sign every other Mach-O in the bundle (Libbox.framework/Libbox, etc.)
+          while IFS= read -r -d '' f; do
+            if file -b "$f" | grep -q "Mach-O"; then
+              case "$f" in
+                "$APP/CFNewiOS"|"$APPEX/CFNewTunnel") continue ;;
+              esac
+              /tmp/ldid -S "$f"
+            fi
+          done < <(find "$APP" -type f -print0)
+          # 2) Tunnel extension: packet-tunnel-provider + app group + wifi-info entitlements
+          /tmp/ldid -S"$GITHUB_WORKSPACE/CFNewTunnel/CFNewTunnel.entitlements" "$APPEX/CFNewTunnel"
+          # 3) Main app: packet-tunnel-provider + app group entitlements
+          /tmp/ldid -S"$GITHUB_WORKSPACE/CFNewiOS/CFNewiOS.entitlements" "$APP/CFNewiOS"
+          echo "--- app entitlements ---"
+          /tmp/ldid -e "$APP/CFNewiOS" | head -n 60
+          echo "--- extension entitlements ---"
+          /tmp/ldid -e "$APPEX/CFNewTunnel" | head -n 60
+
+      - name: Package unsigned .ipa
+        run: |
+          set -euo pipefail
+          rm -rf Payload
+          mkdir -p Payload
+          cp -R build/DerivedData/Build/Products/Release-iphoneos/CFNewiOS.app Payload/
+          COPYFILE_DISABLE=1 zip -qry "CFNewiOS-unsigned-${SING_BOX_VERSION}.ipa" Payload
+          rm -rf Payload
+          ls -la ./*.ipa
+          shasum -a 256 ./*.ipa | tee CFNewiOS-unsigned.sha256
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CFNewiOS-unsigned-ipa
+          path: |
+            CFNewiOS-unsigned-*.ipa
+            CFNewiOS-unsigned.sha256
+          retention-days: 14
