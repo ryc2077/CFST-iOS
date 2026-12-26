@@ -1,0 +1,13 @@
+# XcodeGen 生成物（构建时重新生成）
+*.xcodeproj/
+*.xcworkspace/
+build/
+DerivedData/
+xcuserdata/
+
+# Libbox.xcframework 由 CI 在构建时从 sing-box v1.14.11 源码生成（不入库）
+Libbox.xcframework/
+sing-box-src/
+
+.DS_Store
+*.ipa
