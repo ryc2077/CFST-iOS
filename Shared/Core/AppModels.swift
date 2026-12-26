@@ -61,7 +61,7 @@ struct SwitchRecord: Codable, Equatable, Identifiable {
     }
 
     var probeTargetName: String {
-        if isRealMeasured { return ProbeModes.targetOf(probeMode)?.displayName ?? "Google" }
+        if isRealMeasured { return ProbeModes.targetOf(probeMode)?.displayName ?? ProbeTarget.google.displayName }
         return FavoriteIpRecord.probeTargetCF
     }
 
@@ -115,7 +115,7 @@ struct OptimizeConfig: Codable {
     var targetCountryCode: String = ""
     var ipMode: IPMode = .ipv4
     var realProbeEnabled: Bool = true
-    var probeTarget: ProbeTarget = .google
+    var probeTarget: ProbeTarget = .cloudflare
     var realProbeTopN: Int = RealProbeSpec.topN
 
     func engineConfig() -> SpeedTestEngine.TestConfig {
@@ -199,7 +199,7 @@ struct AppState {
     var speedLimit: Double = 0
     var latencyLimit: Double = 0
     var realProbeEnabled: Bool = true
-    var probeTarget: ProbeTarget = .google
+    var probeTarget: ProbeTarget = .cloudflare
     var favoriteIps: [FavoriteIpRecord] = []
     var portMode: PortMode = .tls443
     var port: Int = 443

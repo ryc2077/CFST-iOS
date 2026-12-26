@@ -169,22 +169,25 @@ struct ProbeTargetPickerPill: View {
     var body: some View {
         let dark = colorScheme == .dark
         Menu {
+            // v1.0.2：`☁️ Cloudflare 默认` 固定排第一（默认），其余 6 个服务紧随其后可选
             ForEach(ProbeTarget.allCases) { target in
                 Button {
                     onSelect(target)
                 } label: {
+                    let title = "\(target.emoji) \(target.displayName) · \(target.descriptionText)"
                     if target == selected {
-                        Label("\(target.emoji) \(target.displayName) · \(target.descriptionText)", systemImage: "checkmark")
+                        Label(title, systemImage: "checkmark")
                     } else {
-                        Text("\(target.emoji) \(target.displayName) · \(target.descriptionText)")
+                        Text(title)
                     }
                 }
             }
         } label: {
             HStack(spacing: 4) {
-                Text("\(selected.emoji) \(selected.displayName)")
+                Text("\(selected.emoji) \(selected.pillName)")
                     .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.80)
                 Image(systemName: "chevron.down")
                     .font(.system(size: 10, weight: .bold))
                     .opacity(0.75)

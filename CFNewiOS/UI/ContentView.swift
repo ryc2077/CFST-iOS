@@ -538,6 +538,7 @@ private struct HeroConnectionCardView: View {
                     Text(error)
                         .font(.system(size: 12))
                         .foregroundColor(CFNewTheme.onErrorContainer(dark))
+                        .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 8)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -545,6 +546,9 @@ private struct HeroConnectionCardView: View {
                             RoundedRectangle(cornerRadius: 14, style: .continuous)
                                 .fill(CFNewTheme.errorContainer(dark).opacity(dark ? 0.85 : 1))
                         )
+                        // 错误提示与上方主按钮、下方卡片圆角各留一点呼吸空间，不被底部大圆角压到
+                        .padding(.top, 2)
+                        .padding(.bottom, 4)
                 }
         }
         .padding(16)
@@ -623,7 +627,7 @@ private struct ActiveIpBlock: View {
         let result = state.activeResult
         let keepHeld = state.keepConnection
         let measured = result?.isRealMeasured == true
-        let measuredName = result?.probeTarget?.displayName ?? "Google"
+        let measuredName = result?.probeTarget?.displayName ?? ProbeTarget.google.displayName
         let favorited = state.favoriteIps.contains(where: { $0.ip == result?.ipAddress && $0.port == state.port })
 
         VStack(alignment: .leading, spacing: 6) {
@@ -749,8 +753,15 @@ private struct CandidatePoolSection: View {
                 let targetName = IpRanker.measuredTarget(ranked)?.displayName ?? state.probeTarget.displayName
                 return "已测 \(ranked.count) 个 · \(targetName) 实测排序 · 点击切换"
             }
+            if !ranked.isEmpty && ranked.allSatisfy({ $0.isCfDirectResult }) {
+                return "已测 \(ranked.count) 个 · CF 直连排序 · 点击切换"
+            }
             return "已测 \(ranked.count) 个 · 综合分排序 · 点击切换"
         }()
+        // v1.0.2：Cloudflare 默认直连时只展示干净的「CF 直连」排序；不显示「实测均未通过 / 已回退」提示
+        // （「未启用下载测速，已按延迟兜底」这类诚实提示仍保留）
+        let cfDirectMode = !state.probeTarget.runsStage2Probe
+        let visibleNote: String? = (cfDirectMode && (state.rankingNote?.contains("实测均未通过") == true)) ? nil : state.rankingNote
 
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 8) {
@@ -781,7 +792,7 @@ private struct CandidatePoolSection: View {
                 }
             }
 
-            if let note = state.rankingNote, !note.isEmpty {
+            if let note = visibleNote, !note.isEmpty {
                 Text(note)
                     .font(.system(size: 11))
                     .foregroundColor(CFNewTheme.textSecondary(dark))
@@ -818,6 +829,8 @@ private struct CandidatePoolSection: View {
                 }
             }
         }
+        // 与上方 Hero 卡片底部大圆角 + 阴影拉开一点距离，避免「候选池」标题行贴到圆角上
+        .padding(.top, 4)
     }
 }
 
@@ -886,6 +899,10 @@ private struct CandidateCard: View {
             let badge = result.probeTarget?.tileBadge ?? "G"
             return String(format: "%@ %.0fms · %.1f MB/s", badge, result.effectiveLatencyMs, result.effectiveSpeedMBps)
         }
+        // v1.0.2：Cloudflare 直连候选卡片带「CF」徽标
+        if result.isCfDirectResult {
+            return String(format: "CF %.0fms · %.1f MB/s", result.effectiveLatencyMs, result.effectiveSpeedMBps)
+        }
         return String(format: "%.0fms · %.1f MB/s", result.effectiveLatencyMs, result.effectiveSpeedMBps)
     }
 }
@@ -913,16 +930,25 @@ private struct FooterHintView: View {
             parts.append("国家筛选 \(state.targetCountryOption.displayLabel)")
             return parts.joined(separator: " · ")
         }()
-        let honestNote = state.rankingNote ?? IpRanker.rankingRuleText
+        let cfDirectMode = !state.probeTarget.runsStage2Probe
+        let visibleNote: String? = (cfDirectMode && (state.rankingNote?.contains("实测均未通过") == true)) ? nil : state.rankingNote
+        let honestNote = visibleNote ?? IpRanker.rankingRuleText(state.probeTarget)
 
         VStack(alignment: .leading, spacing: 4) {
             Text("自动化：\(automation)")
                 .font(.system(size: 11))
                 .foregroundColor(CFNewTheme.textSecondary(dark))
-            Text("\(honestNote)。双阶段真·\(state.probeTarget.displayName) 实测\(state.realProbeEnabled ? "已开启" : "已关闭")：先快筛前 \(RealProbeSpec.topN) 个候选，再经真实节点测 \(state.probeTarget.displayName) 延迟与下载速度；切换 IP 为热重载，不中断代理服务。")
-                .font(.system(size: 11))
-                .foregroundColor(CFNewTheme.textSecondary(dark))
-                .fixedSize(horizontal: false, vertical: true)
+            if cfDirectMode {
+                Text("\(honestNote)。Cloudflare 默认：仅测 CF 边缘直连延迟与下载速度（最快，不启动临时代理二次探测）；切换 IP 为热重载，不中断代理服务。")
+                    .font(.system(size: 11))
+                    .foregroundColor(CFNewTheme.textSecondary(dark))
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("\(honestNote)。双阶段真·\(state.probeTarget.displayName) 实测\(state.realProbeEnabled ? "已开启" : "已关闭")：先快筛前 \(RealProbeSpec.topN) 个候选，再经真实节点测 \(state.probeTarget.displayName) 延迟与下载速度；切换 IP 为热重载，不中断代理服务。")
+                    .font(.system(size: 11))
+                    .foregroundColor(CFNewTheme.textSecondary(dark))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, alignment: .leading)

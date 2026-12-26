@@ -103,6 +103,8 @@ enum SettingsStore {
         static let latencyLimit = "latency_limit"
         static let realProbe = "real_google_probe"
         static let probeTarget = "probe_target"
+        /// v1.0.2 一次性迁移标记：升级到 v1.0.2 后首次启动自动切回 `.cloudflare`
+        static let probeTargetV102Migration = "probe_target_v102_default_cf"
         static let favoriteIps = "favorite_ips"
         static let port = "port"
         static let portMode = "port_mode"
@@ -114,8 +116,12 @@ enum SettingsStore {
 
     // MARK: - 读写
 
-    static func applyStoredSettings(to state: inout AppState) {
+    /// 读取持久化设置到 `AppState`。
+    /// 返回值：本次调用是否执行了 v1.0.2 的「默认改回 Cloudflare 直连」一次性迁移。
+    @discardableResult
+    static func applyStoredSettings(to state: inout AppState) -> Bool {
         let d = defaults
+        var migratedProbeTarget = false
         state.subscriptionUrl = d.string(forKey: Keys.subUrl) ?? ""
         state.selectedNodeKey = d.string(forKey: Keys.selectedNode) ?? ""
         state.ipMode = IPMode.fromOrder(d.object(forKey: Keys.ipMode) == nil ? 0 : d.integer(forKey: Keys.ipMode))
@@ -136,6 +142,13 @@ enum SettingsStore {
         state.speedLimit = d.double(forKey: Keys.speedLimit)
         state.latencyLimit = d.double(forKey: Keys.latencyLimit)
         state.realProbeEnabled = d.object(forKey: Keys.realProbe) == nil ? true : d.bool(forKey: Keys.realProbe)
+        // v1.0.2 一次性迁移：老用户（v1.0.1 及更早）升级后首次启动立即切回 Cloudflare 默认；
+        // 之后用户自己选的服务照常保存/读取，不会再次被覆盖。
+        if !d.bool(forKey: Keys.probeTargetV102Migration) {
+            d.set(true, forKey: Keys.probeTargetV102Migration)
+            d.set(ProbeTarget.cloudflare.rawValue, forKey: Keys.probeTarget)
+            migratedProbeTarget = true
+        }
         state.probeTarget = ProbeTarget.fromId(d.string(forKey: Keys.probeTarget))
         state.favoriteIps = FavoriteIpRecord.decodeList(from: d.data(forKey: Keys.favoriteIps))
         let savedPort = d.object(forKey: Keys.port) == nil ? 443 : d.integer(forKey: Keys.port)
@@ -154,6 +167,13 @@ enum SettingsStore {
         state.remoteDnsMode = RemoteDnsMode.fromId(d.string(forKey: Keys.remoteDnsMode))
         state.useFakeIp = d.object(forKey: Keys.useFakeIp) == nil ? true : d.bool(forKey: Keys.useFakeIp)
         state.switchHistory = decodeHistory(d.data(forKey: Keys.history))
+        return migratedProbeTarget
+    }
+
+    /// v1.0.2 迁移时清掉 v1.0.1 遗留的候选池缓存（旧池里带 Stage-2 实测/回退标签，
+    /// 避免切回 Cloudflare 默认后界面还显示「真·X 实测 / 已回退到 CF 直连结果」）。
+    static func clearCachedCandidatePool() {
+        defaults.removeObject(forKey: "last_candidate_pool")
     }
 
     static func saveSettings(_ state: AppState) {

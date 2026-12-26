@@ -155,7 +155,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         cancelOptimize()
 
         let newOptimizer = Optimizer(probeServerProvider: {
-            TunnelProbePortServer(commandServer: server, node: activeNode, routeOptions: route)
+            guard config.realProbeEnabled, config.probeTarget.runsStage2Probe else { return nil }
+            return TunnelProbePortServer(commandServer: server, node: activeNode, routeOptions: route)
         })
         stateLock.lock()
         optimizer = newOptimizer
@@ -269,7 +270,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
 
         let rankingNote: String?
-        if IpRanker.isRealProbeFallback(ranked) {
+        if config.probeTarget.runsStage2Probe && IpRanker.isRealProbeFallback(ranked) {
             rankingNote = config.probeTarget.fallbackNotice
         } else if IpRanker.isLatencyFallback(ranked) {
             rankingNote = IpRanker.fallbackNotice(downloadTestEnabled: config.enableDownloadTest)

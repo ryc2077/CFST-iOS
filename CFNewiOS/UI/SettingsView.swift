@@ -237,26 +237,38 @@ struct SettingsView: View {
 
             Divider().background(CFNewTheme.divider(dark))
 
-            Toggle(isOn: Binding(get: { store.state.realProbeEnabled }, set: { store.setRealProbeEnabled($0) })) {
+            if state.probeTarget.runsStage2Probe {
+                Toggle(isOn: Binding(get: { store.state.realProbeEnabled }, set: { store.setRealProbeEnabled($0) })) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("双阶段真·\(state.probeTarget.displayName) 实测")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(CFNewTheme.textPrimary(dark))
+                        Text("快筛前 \(RealProbeSpec.topN) 个候选后，经真实节点测 \(state.probeTarget.displayName) 延迟与下载速度")
+                            .font(.system(size: 11))
+                            .foregroundColor(CFNewTheme.textSecondary(dark))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .toggleStyle(SwitchToggleStyle(tint: Color.cyan))
+            } else {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("双阶段真·\(state.probeTarget.displayName) 实测")
-                        .font(.system(size: 14, weight: .semibold))
+                    Text("☁️ Cloudflare 默认 · CF 直连测速")
+                        .font(.system(size: 13, weight: .bold))
                         .foregroundColor(CFNewTheme.textPrimary(dark))
-                    Text("快筛前 \(RealProbeSpec.topN) 个候选后，经真实节点测 \(state.probeTarget.displayName) 延迟与下载速度")
+                    Text("当前只测 Cloudflare 边缘直连延迟与下载速度（最快，不启动临时代理二次探测）。选择下方任一服务即可启用双阶段真·实测。")
                         .font(.system(size: 11))
                         .foregroundColor(CFNewTheme.textSecondary(dark))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .toggleStyle(SwitchToggleStyle(tint: Color.cyan))
 
-            Text("真实测速目标服务")
+            Text("测速目标服务（默认 Cloudflare 直连）")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundColor(CFNewTheme.textPrimary(dark))
             ForEach(ProbeTarget.allCases) { target in
                 SelectableRow(
-                    title: "\(target.emoji) \(target.displayName) · \(target.descriptionText)",
-                    subtitle: "延迟探测 \(target.latencyUrl)",
+                    title: target.settingsTitle,
+                    subtitle: target.subtitleText,
                     selected: state.probeTarget == target
                 ) {
                     store.setProbeTarget(target)

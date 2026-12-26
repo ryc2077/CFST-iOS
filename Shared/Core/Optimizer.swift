@@ -97,13 +97,15 @@ final class Optimizer {
         onProgress: @escaping (SpeedTestEngine.TestProgress) -> Void,
         completion: @escaping ([SpeedTestResult]) -> Void
     ) {
-        guard config.realProbeEnabled else {
-            completion(results)
+        // v1.0.2：`Cloudflare 默认` 直接跳过 Stage-2（不启动临时 sing-box 代理二次探测），
+        // 纯按 Stage-1 CF 直连延迟 + 下载速度综合分排位。
+        guard config.realProbeEnabled, config.probeTarget.runsStage2Probe else {
+            completion(IpRanker.sort(results))
             return
         }
         let top = RealGoogleStage.selectTopCandidates(results, topN: config.realProbeTopN)
         guard !top.isEmpty else {
-            completion(results)
+            completion(IpRanker.sort(results))
             return
         }
         let candidates = top.map { $0.ipAddress }

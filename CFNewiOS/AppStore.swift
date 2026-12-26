@@ -36,7 +36,11 @@ final class AppStore: ObservableObject {
 
     init() {
         mutate { state in
-            SettingsStore.applyStoredSettings(to: &state)
+            let migratedProbeTarget = SettingsStore.applyStoredSettings(to: &state)
+            if migratedProbeTarget {
+                // v1.0.2 一次性迁移：旧候选池可能带 Stage-2 实测/回退标签，清掉等下次优选重建
+                SettingsStore.clearCachedCandidatePool()
+            }
             self.restoreLastActive(&state)
             state.networkLabel = NetworkMonitor.shared.label
         }
@@ -462,7 +466,7 @@ final class AppStore: ObservableObject {
         // 未连接：在 App 进程内完成 Stage-1 + Stage-2（App 进程流量此时直连物理网络）
         let portNode = baseNode.withServer(baseNode.server, newPort: config.port)
         let optimizer = Optimizer(probeServerProvider: { [weak self] in
-            guard let self = self, self.state.realProbeEnabled else { return nil }
+            guard let self = self, self.state.realProbeEnabled, self.state.probeTarget.runsStage2Probe else { return nil }
             return EphemeralProbePortServer(node: portNode)
         })
         localOptimizer = optimizer
@@ -554,7 +558,7 @@ final class AppStore: ObservableObject {
             return
         }
         let rankingNote: String?
-        if IpRanker.isRealProbeFallback(ranked) {
+        if s.probeTarget.runsStage2Probe && IpRanker.isRealProbeFallback(ranked) {
             rankingNote = s.probeTarget.fallbackNotice
         } else if IpRanker.isLatencyFallback(ranked) {
             rankingNote = IpRanker.fallbackNotice(downloadTestEnabled: s.enableDownloadTest)
@@ -1062,7 +1066,12 @@ final class AppStore: ObservableObject {
     }
 
     func setProbeTarget(_ target: ProbeTarget) {
-        mutate { $0.probeTarget = target }
+        let changed = state.probeTarget != target
+        mutate { s in
+            s.probeTarget = target
+            // 切换测速服务后旧的「实测/回退」提示不再适用，清掉避免残留误导
+            if changed { s.rankingNote = nil }
+        }
         persistAndMaybeReapply()
     }
 

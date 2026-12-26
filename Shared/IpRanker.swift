@@ -23,6 +23,8 @@ enum IpRanker {
     static let latencyWorstMs = 350.0
 
     static let rankingRuleText = "最优判定：有速度优先 + 综合分（速度 60% · 延迟 30% · 稳定性 10%）"
+    /// v1.0.2：Cloudflare 默认直连测速的规则说明（不涉及 Stage-2 实测/回退）
+    static let cfDirectRankingRuleText = "CF 直连判定：有速度优先 + 综合分（速度 60% · 延迟 30% · 稳定性 10%）"
     static let fallbackNotice = "候选 IP 均无下载测速，已按延迟兜底"
     static let fallbackNoticeNoDownloadTest = "未启用下载测速，已按延迟兜底"
     static let realProbeFallbackNotice = "真·Google 实测均未通过，已回退到 CF 直连结果"
@@ -38,7 +40,7 @@ enum IpRanker {
     }
 
     static func rankingRuleText(_ target: ProbeTarget) -> String {
-        realRankingRuleText(target.displayName)
+        target.runsStage2Probe ? realRankingRuleText(target.displayName) : cfDirectRankingRuleText
     }
 
     static func isKnownColo(_ regionCode: String) -> Bool {
@@ -208,7 +210,11 @@ enum IpRanker {
     }
 
     static func realChipText(_ result: SpeedTestResult?) -> String? {
-        result?.probeLabel
+        guard let result = result else { return nil }
+        if result.isRealMeasured { return result.probeLabel }
+        // v1.0.2：CF 直连结果给一个干净的「CF 直连」胶囊（不冒充实测，也不写「回退」）
+        if result.isCfDirectResult { return FavoriteIpRecord.probeTargetCF }
+        return nil
     }
 
     static func fallbackNotice(downloadTestEnabled: Bool) -> String {

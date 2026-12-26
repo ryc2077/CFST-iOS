@@ -92,6 +92,11 @@ struct SpeedTestResult: Codable, Equatable, Identifiable, Comparable {
         isRealMeasured || isRealProbeFailed
     }
 
+    /// v1.0.2：是否为 Stage-1 Cloudflare 边缘直连测速结果（未跑 Stage-2，或 Stage-2 整批回退 CF）
+    var isCfDirectResult: Bool {
+        probeMode.isEmpty || probeMode == SpeedTestResult.probeModeFallback
+    }
+
     var isGoogleMeasured: Bool {
         probeMode == SpeedTestResult.probeModeGoogle
     }
@@ -107,7 +112,7 @@ struct SpeedTestResult: Codable, Equatable, Identifiable, Comparable {
     }
 
     var probeTargetName: String {
-        if isRealMeasured { return probeTarget?.displayName ?? "Google" }
+        if isRealMeasured { return probeTarget?.displayName ?? ProbeTarget.google.displayName }
         return FavoriteIpRecord.probeTargetCF
     }
 
