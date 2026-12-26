@@ -426,24 +426,24 @@ private struct SubscriptionCardView: View {
                             .foregroundColor(.white.opacity(0.62))
                             .lineLimit(1)
                     }
-                    Spacer(minLength: 0)
+                    .frame(maxWidth: 460, alignment: .leading)
                 } else {
                     Text("尚未拉取节点 — 请先填写订阅链接")
                         .font(.system(size: 14))
                         .foregroundColor(.white.opacity(0.62))
-                    Spacer(minLength: 0)
                 }
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.66))
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .background(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(CFNewTheme.surfaceContainerHigh(dark).opacity(0.60))
-            )
+            .fixedSize(horizontal: true, vertical: false)
         }
+        // v1.0.1：borderlessButton + fixedSize，不再被 macOS 26 的默认菜单按钮压成只剩箭头；箭头由系统单一指示器提供
+        .menuStyle(.borderlessButton)
+        .fixedSize(horizontal: true, vertical: false)
+        .background(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(CFNewTheme.surfaceContainerHigh(dark).opacity(0.60))
+        )
         .disabled(disabled)
         .opacity(disabled ? 0.65 : 1.0)
     }
@@ -536,19 +536,23 @@ private struct HeroConnectionCardView: View {
                     enabled: true,
                     onSelect: { code in store.setTargetCountryCode(code) }
                 )
+                .layoutPriority(1)
             }
 
-            // 测速服务胶囊
-            HStack(spacing: 8) {
+            // 测速服务胶囊（标签 + 胶囊同一水平线，完整显示「☁️ Cloudflare 默认」不截断）
+            HStack(alignment: .center, spacing: 8) {
                 Text("测速服务")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(.white.opacity(0.78))
-                Spacer(minLength: 0)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 8)
                 ProbeTargetPickerPill(
                     selected: state.probeTarget,
                     enabled: !state.isOptimizing,
                     onSelect: { target in store.setProbeTarget(target) }
                 )
+                .layoutPriority(1)
             }
 
             // 当前生效 IP 读数 / 目标机房说明
@@ -754,7 +758,7 @@ private struct ActiveIpBlock: View {
         let result = state.activeResult
         let keepHeld = state.keepConnection
         let measured = result?.isRealMeasured == true
-        let measuredName = result?.probeTarget?.displayName ?? "Google"
+        let measuredName = result?.probeTarget?.displayName ?? state.probeTarget.displayName
         let favorited = state.favoriteIps.contains(where: { $0.ip == result?.ipAddress && $0.port == state.port })
 
         VStack(alignment: .leading, spacing: 6) {
@@ -878,6 +882,9 @@ private struct CandidatePoolSection: View {
                 let targetName = IpRanker.measuredTarget(ranked)?.displayName ?? state.probeTarget.displayName
                 return "已测 \(ranked.count) 个 · \(targetName) 实测排序 · 点击切换"
             }
+            if state.probeTarget == .cloudflare {
+                return "已测 \(ranked.count) 个 · ☁️ Cloudflare 默认（CF 直连）排序 · 点击切换"
+            }
             return "已测 \(ranked.count) 个 · 综合分排序 · 点击切换"
         }()
 
@@ -992,7 +999,9 @@ private struct CandidateCard: View {
             let badge = result.probeTarget?.tileBadge ?? "G"
             return String(format: "%@ %.0fms · %.1f MB/s", badge, result.effectiveLatencyMs, result.effectiveSpeedMBps)
         }
-        return String(format: "%.0fms · %.1f MB/s", result.effectiveLatencyMs, result.effectiveSpeedMBps)
+        // ☁️ Cloudflare 默认：候选卡片带短徽标 CF
+        let prefix = store.state.probeTarget == .cloudflare ? "CF " : ""
+        return String(format: "%@%.0fms · %.1f MB/s", prefix, result.effectiveLatencyMs, result.effectiveSpeedMBps)
     }
 }
 
@@ -1018,12 +1027,18 @@ private struct FooterHintView: View {
             return parts.joined(separator: " · ")
         }()
         let honestNote = state.rankingNote ?? IpRanker.rankingRuleText
+        let probeNote: String = {
+            if state.probeTarget == .cloudflare {
+                return "当前测速服务：☁️ Cloudflare 默认（CF 直连）—— 仅测 Cloudflare 边缘直连延迟与下载速度，不启动临时 sing-box 二次探测；切换 IP 会重载本地代理配置（系统代理模式中断约半秒）。"
+            }
+            return "双阶段真·\(state.probeTarget.displayName) 实测\(state.realProbeEnabled ? "已开启" : "已关闭")：先快筛前 \(RealProbeSpec.topN) 个候选，再起临时 sing-box 探测进程测 \(state.probeTarget.displayName) 延迟与下载速度；切换 IP 会重载本地代理配置（系统代理模式中断约半秒）。"
+        }()
 
         VStack(alignment: .leading, spacing: 4) {
             Text("自动化：\(automation)")
                 .font(.system(size: 11))
                 .foregroundColor(.white.opacity(0.68))
-            Text("\(honestNote)。双阶段真·\(state.probeTarget.displayName) 实测\(state.realProbeEnabled ? "已开启" : "已关闭")：先快筛前 \(RealProbeSpec.topN) 个候选，再起临时 sing-box 探测进程测 \(state.probeTarget.displayName) 延迟与下载速度；切换 IP 会重载本地代理配置（系统代理模式中断约半秒）。")
+            Text("\(honestNote)。\(probeNote)")
                 .font(.system(size: 11))
                 .foregroundColor(.white.opacity(0.62))
                 .fixedSize(horizontal: false, vertical: true)

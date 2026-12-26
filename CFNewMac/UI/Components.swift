@@ -93,14 +93,16 @@ struct IpModeMenuPill: View {
                 Text(mode.title)
                     .font(.system(size: 14, weight: .semibold))
                     .lineLimit(1)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 10, weight: .bold))
-                    .opacity(0.75)
             }
             .foregroundColor(.white)
             .padding(.horizontal, 11)
             .padding(.vertical, 7)
+            .fixedSize(horizontal: true, vertical: false)
         }
+        // v1.0.1：borderlessButton + fixedSize 只用系统自带单一箭头；
+        // 绝不自画 chevron（macOS 26 默认玻璃菜单按钮会出现双箭头，且标签被压成只剩箭头）
+        .menuStyle(.borderlessButton)
+        .fixedSize(horizontal: true, vertical: false)
         .cfnewGlassPill()
         .disabled(!enabled)
         .opacity(enabled ? 1.0 : 0.6)
@@ -134,14 +136,15 @@ struct CountryPickerPill: View {
                 Text(selected.code.isEmpty ? "不限国家" : selected.name)
                     .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 10, weight: .bold))
-                    .opacity(0.75)
             }
             .foregroundColor(.white)
             .padding(.horizontal, 11)
             .padding(.vertical, 7)
+            .fixedSize(horizontal: true, vertical: false)
         }
+        // v1.0.1：固定为内容宽度，保留系统自带单一箭头，不再被压缩成只剩 "∨ 🌐 ∨"
+        .menuStyle(.borderlessButton)
+        .fixedSize(horizontal: true, vertical: false)
         .cfnewGlassPill()
         .disabled(!enabled)
         .accessibilityLabel("国家筛选 \(selected.displayLabel)")
@@ -169,18 +172,25 @@ struct ProbeTargetPickerPill: View {
                 }
             }
         } label: {
-            HStack(spacing: 4) {
-                Text("\(selected.emoji) \(selected.displayName)")
+            HStack(spacing: 5) {
+                if let symbol = selected.sfSymbolName {
+                    Image(systemName: symbol)
+                        .font(.system(size: 12, weight: .bold))
+                } else {
+                    Text(selected.emoji)
+                }
+                Text(selected.displayName)
                     .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 10, weight: .bold))
-                    .opacity(0.75)
             }
             .foregroundColor(.white)
             .padding(.horizontal, 11)
             .padding(.vertical, 7)
+            .fixedSize(horizontal: true, vertical: false)
         }
+        // v1.0.1：固定为内容宽度，完整显示 "☁️ Cloudflare 默认"，保留系统自带单一箭头
+        .menuStyle(.borderlessButton)
+        .fixedSize(horizontal: true, vertical: false)
         .cfnewGlassPill(tint: Color.cyan.opacity(0.18))
         .disabled(!enabled)
         .accessibilityLabel("测速服务 \(selected.displayName)")

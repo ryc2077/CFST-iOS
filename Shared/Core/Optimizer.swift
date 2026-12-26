@@ -77,6 +77,12 @@ final class Optimizer {
                     onComplete(OptimizeOutcome(results: [], error: "本次优选没有找到可用 IP", cancelled: false))
                     return
                 }
+                // ☁️ Cloudflare 默认（或双阶段实测关闭）：跳过 Stage-2 临时 sing-box 二次探测，
+                // 直接按 Stage-1 CF 边缘直连测速结果（速度 > 0 已知机房 > 速度 > 0 N/A > 0 速）排位。
+                if config.probeTarget == .cloudflare || !config.realProbeEnabled {
+                    onComplete(OptimizeOutcome(results: IpRanker.sort(results), error: nil, cancelled: false))
+                    return
+                }
                 self.runStage2(results: results, config: config, node: node, onProgress: onProgress) { final in
                     if self.isCancelled {
                         onComplete(OptimizeOutcome(results: [], error: nil, cancelled: true))
@@ -97,8 +103,8 @@ final class Optimizer {
         onProgress: @escaping (SpeedTestEngine.TestProgress) -> Void,
         completion: @escaping ([SpeedTestResult]) -> Void
     ) {
-        guard config.realProbeEnabled else {
-            completion(results)
+        guard config.usesRealProbe else {
+            completion(IpRanker.sort(results))
             return
         }
         let top = RealGoogleStage.selectTopCandidates(results, topN: config.realProbeTopN)

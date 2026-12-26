@@ -162,13 +162,15 @@ private struct HistoryRecordCard: View {
         let favorited = store.state.favoriteIps.contains(where: { $0.ip == record.toIp && $0.port == store.state.port })
         let score = IpRanker.scoreOf(downloadSpeedMBps: record.displaySpeedMBps, avgLatencyMs: record.displayLatencyMs, packetLossPercent: record.packetLoss)
         let dead = record.displaySpeedMBps <= 0
+        // 真·实测通过 → "Google 实测" 等；CF 直连（含 ☁️ Cloudflare 默认）→ "CF 直连"
+        let probeLabel = ProbeModes.isMeasuredMode(record.probeMode)
+            ? (ProbeModes.targetOf(record.probeMode)?.measuredLabel ?? "实测")
+            : FavoriteIpRecord.probeTargetCF
 
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 8) {
                 TonalPill(text: record.reason.label, containerColor: CFNewTheme.secondaryContainer(dark), contentColor: CFNewTheme.onSecondaryContainer(dark))
-                if let label = ProbeModes.isMeasuredMode(record.probeMode) ? (ProbeModes.targetOf(record.probeMode)?.measuredLabel ?? "实测") : nil {
-                    TonalPill(text: label, containerColor: CFNewTheme.primaryContainer(dark), contentColor: CFNewTheme.onPrimaryContainer(dark))
-                }
+                TonalPill(text: probeLabel, containerColor: CFNewTheme.primaryContainer(dark), contentColor: CFNewTheme.onPrimaryContainer(dark))
                 Spacer(minLength: 0)
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(record.formattedTime)

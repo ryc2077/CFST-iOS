@@ -114,9 +114,12 @@ struct OptimizeConfig: Codable {
     var port: Int = 443
     var targetCountryCode: String = ""
     var ipMode: IPMode = .ipv4
-    var realProbeEnabled: Bool = true
-    var probeTarget: ProbeTarget = .google
+    var realProbeEnabled: Bool = false
+    var probeTarget: ProbeTarget = .cloudflare
     var realProbeTopN: Int = RealProbeSpec.topN
+
+    /// 是否需要跑 Stage-2 真·代理实测（☁️ Cloudflare 默认直接跳过）
+    var usesRealProbe: Bool { probeTarget.usesStage2Probe && realProbeEnabled }
 
     func engineConfig() -> SpeedTestEngine.TestConfig {
         var c = SpeedTestEngine.TestConfig()
@@ -198,8 +201,8 @@ struct AppState {
     var downloadDuration: Int = 5
     var speedLimit: Double = 0
     var latencyLimit: Double = 0
-    var realProbeEnabled: Bool = true
-    var probeTarget: ProbeTarget = .google
+    var realProbeEnabled: Bool = false
+    var probeTarget: ProbeTarget = .cloudflare
     var favoriteIps: [FavoriteIpRecord] = []
     var portMode: PortMode = .tls443
     var port: Int = 443

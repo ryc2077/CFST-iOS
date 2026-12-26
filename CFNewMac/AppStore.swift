@@ -410,7 +410,7 @@ final class AppStore: ObservableObject {
             port: state.port,
             targetCountryCode: state.targetCountryCode,
             ipMode: state.ipMode,
-            realProbeEnabled: state.realProbeEnabled,
+            realProbeEnabled: state.probeTarget.usesStage2Probe && state.realProbeEnabled,
             probeTarget: state.probeTarget,
             realProbeTopN: RealProbeSpec.topN
         )
@@ -441,7 +441,8 @@ final class AppStore: ObservableObject {
         // Stage-2 真·实测：临时 headless sing-box 探测进程（127.0.0.1:21000+ mixed 入站 → 候选出站）
         let portNode = baseNode.withServer(baseNode.server, newPort: config.port)
         let optimizer = Optimizer(probeServerProvider: { [weak self] in
-            guard let self = self, self.state.realProbeEnabled else { return nil }
+            // ☁️ Cloudflare 默认 / 双阶段实测关闭 → 不启动临时 sing-box 探测进程
+            guard let self = self, self.state.probeTarget.usesStage2Probe, self.state.realProbeEnabled else { return nil }
             return ProbeProcessServer(node: portNode)
         })
         localOptimizer = optimizer
@@ -538,7 +539,7 @@ final class AppStore: ObservableObject {
             return
         }
         let rankingNote: String?
-        if IpRanker.isRealProbeFallback(ranked) {
+        if s.probeTarget.usesStage2Probe && IpRanker.isRealProbeFallback(ranked) {
             rankingNote = s.probeTarget.fallbackNotice
         } else if IpRanker.isLatencyFallback(ranked) {
             rankingNote = IpRanker.fallbackNotice(downloadTestEnabled: s.enableDownloadTest)
@@ -1061,12 +1062,22 @@ final class AppStore: ObservableObject {
     }
 
     func setRealProbeEnabled(_ enabled: Bool) {
+        // ☁️ Cloudflare 默认不跑 Stage-2；选具体服务时 setProbeTarget 会自动开启
+        if state.probeTarget == .cloudflare {
+            mutate { $0.realProbeEnabled = false }
+            persistAndMaybeReapply()
+            return
+        }
         mutate { $0.realProbeEnabled = enabled }
         persistAndMaybeReapply()
     }
 
     func setProbeTarget(_ target: ProbeTarget) {
-        mutate { $0.probeTarget = target }
+        mutate { s in
+            s.probeTarget = target
+            // 选 6 个具体服务 → 自动开启双阶段真·实测；选「☁️ Cloudflare 默认」→ 只测 CF 直连（跳过 Stage-2）
+            s.realProbeEnabled = target.usesStage2Probe
+        }
         persistAndMaybeReapply()
     }
 

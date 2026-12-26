@@ -208,7 +208,9 @@ enum IpRanker {
     }
 
     static func realChipText(_ result: SpeedTestResult?) -> String? {
-        result?.probeLabel
+        guard let result = result else { return nil }
+        // 真·实测通过 → "Google 实测" 等；否则干净地标 "CF 直连"
+        return result.probeLabel ?? FavoriteIpRecord.probeTargetCF
     }
 
     static func fallbackNotice(downloadTestEnabled: Bool) -> String {

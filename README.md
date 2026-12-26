@@ -3,7 +3,7 @@
 原生 SwiftUI 的 **Cloudflare IP 优选 + sing-box 1.14.11 官方内核** macOS 客户端（Apple Silicon **arm64 原生**，**macOS 13.0+ → macOS 26+ 液态玻璃**），
 与 Android **CFNew 优选 v1.0.13 / v1.0.14**、iOS **CFNewiOS** 功能对齐。
 
-- Bundle ID：`com.cfst.cfnew.macos`
+- Bundle ID：`com.cfst.cfnew.macos`（v1.0.1 / build 2）
 - 构建产物：`CFNew.app`（显示名「CFNew 优选」）
 - 最低系统：**macOS 13.0**（Ventura）；Apple Silicon（arm64）原生二进制
 - 内核：**官方 sing-box v1.14.11 `darwin-arm64` 可执行文件**（CI 构建时从官方 release 下载到 `bin/sing-box`，再打进 `CFNew.app/Contents/Resources/bin/sing-box`，**不入库**）
@@ -23,8 +23,10 @@ macOS 上我们把官方 `sing-box` 二进制作为子进程运行，完全绕�
    - `sing-box run -c tun-config.json` 通过 `osascript ... with administrator privileges` 启动（macOS 会弹一次 Touch ID / 管理员密码）。
    - `auto_route: true` 接管全部流量，支持 gVisor / mixed / system 栈与 FakeIP。
    - 停止 / 切换 IP / 修改分流设置都会重启 TUN 进程（会再次要求授权）；请通过菜单栏「退出」或「断开连接」正常关闭 TUN。
-3. **Stage-2 真·实测（多服务）**
-   - 快筛前 8 个候选后，起一个**临时 headless sing-box 探测进程**（`127.0.0.1:21000+` 各候选一个 mixed 入站 → 候选 CF IP 出站），
+3. **测速服务：☁️ Cloudflare 默认（第一项 & 默认） / Stage-2 真·实测（6 个具体服务）**
+   - **☁️ Cloudflare 默认**：只测 Cloudflare 边缘直连延迟与下载速度（Stage-1 CF 直连，跳过 Stage-2），最快、不启动临时代理二次探测；v1.0.1 升级后一次性迁移默认选中它。
+   - 选 Google / YouTube / X / GitHub / Telegram / ChatGPT 任一具体服务时，自动开启 Stage-2：
+     快筛前 8 个候选后，起一个**临时 headless sing-box 探测进程**（`127.0.0.1:21000+` 各候选一个 mixed 入站 → 候选 CF IP 出站），
      通过本地 HTTP 代理测目标服务延迟（1 预热 + 1 计时）与 10MB Range 下载速度。
    - 与主代理进程互不干扰；TUN 模式下探测进程通过 `auto_detect_interface` 绑定物理网卡，避免被主 TUN 接管。
    - 目标服务 6 选 1：**Google / YouTube / X / GitHub / Telegram / ChatGPT**。
@@ -88,7 +90,7 @@ Shared/                            与 iOS 版同源的跨平台 Swift 代码（
 
 workflow 文件：`cfnew-macos-build-workflow.yml`（由主代理上传到仓库 `cfnew-macos` 分支的 `.github/workflows/cfnew-macos-build.yml`）：
 
-1. `runs-on: macos-26`（arm64 运行器 + Xcode 26 / macOS 26 SDK）；也可用 `macos-15`（arm64，走毛玻璃降级）
+1. `runs-on: macos-26-intel`（Xcode 26 / macOS 26 SDK，交叉编出 arm64；排队最快）；也可用 `macos-15`（arm64，走毛玻璃降级）
 2. 下载官方 `sing-box-1.14.11-darwin-arm64.tar.gz` 并校验 SHA-256（`d0a70b99…f01a`）→ 放到 `bin/sing-box`
 3. XcodeGen 2.49.1 生成 `CFNewMac.xcodeproj`
 4. `xcodebuild -project CFNewMac.xcodeproj -scheme CFNewMac -configuration Release -sdk macosx -destination 'generic/platform=macOS' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO`

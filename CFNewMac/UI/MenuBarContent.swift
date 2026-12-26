@@ -81,7 +81,7 @@ struct MenuBarContent: View {
         ))
         .disabled(!connected)
 
-        Menu("测速服务：\(state.probeTarget.emoji) \(state.probeTarget.displayName)") {
+        Menu("测速服务：\(state.probeTarget.emoji) \(state.probeTarget.shortLabel)") {
             ForEach(ProbeTarget.allCases) { target in
                 Button {
                     store.setProbeTarget(target)

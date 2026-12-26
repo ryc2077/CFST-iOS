@@ -251,12 +251,15 @@ struct SettingsView: View {
 
             Divider().background(Color.white.opacity(0.14))
 
+            let cloudflareDefault = state.probeTarget == .cloudflare
             Toggle(isOn: Binding(get: { store.state.realProbeEnabled }, set: { store.setRealProbeEnabled($0) })) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("双阶段真·\(state.probeTarget.displayName) 实测")
+                    Text(cloudflareDefault ? "双阶段真·代理实测（仅具体服务启用）" : "双阶段真·\(state.probeTarget.displayName) 实测")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundColor(.white)
-                    Text("快筛前 \(RealProbeSpec.topN) 个候选后，起一个临时 headless sing-box 探测进程（127.0.0.1:21000+），经真实节点测 \(state.probeTarget.displayName) 延迟与下载速度")
+                    Text(cloudflareDefault
+                         ? "当前选中「☁️ Cloudflare 默认」：只测 CF 边缘直连延迟与下载速度，不启动临时代理二次探测（开关保持关闭）。在下方选择 Google / YouTube / X / GitHub / Telegram / ChatGPT 任一具体服务即自动开启双阶段实测。"
+                         : "快筛前 \(RealProbeSpec.topN) 个候选后，起一个临时 headless sing-box 探测进程（127.0.0.1:21000+），经真实节点测 \(state.probeTarget.displayName) 延迟与下载速度")
                         .font(.system(size: 11))
                         .foregroundColor(.white.opacity(0.66))
                         .fixedSize(horizontal: false, vertical: true)
@@ -264,14 +267,15 @@ struct SettingsView: View {
             }
             .toggleStyle(.switch)
             .tint(.cyan)
+            .disabled(cloudflareDefault)
 
-            Text("真实测速目标服务")
+            Text("测速服务")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundColor(.white)
             ForEach(ProbeTarget.allCases) { target in
                 SelectableRow(
-                    title: "\(target.emoji) \(target.displayName) · \(target.descriptionText)",
-                    subtitle: "延迟探测 \(target.latencyUrl)",
+                    title: "\(target.emoji) \(target.displayName)",
+                    subtitle: target.settingsSubtitle,
                     selected: state.probeTarget == target
                 ) {
                     store.setProbeTarget(target)

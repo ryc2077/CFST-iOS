@@ -72,6 +72,8 @@ enum SettingsStore {
         static let latencyLimit = "latency_limit"
         static let realProbe = "real_google_probe"
         static let probeTarget = "probe_target"
+        /// v1.0.1 一次性迁移：升级后默认选中「☁️ Cloudflare 默认」（只测 CF 直连，不走 Stage-2）
+        static let probeTargetV101DefaultCF = "probe_target_v101_default_cf"
         static let favoriteIps = "favorite_ips"
         static let port = "port"
         static let portMode = "port_mode"
@@ -112,7 +114,20 @@ enum SettingsStore {
         state.speedLimit = d.double(forKey: Keys.speedLimit)
         state.latencyLimit = d.double(forKey: Keys.latencyLimit)
         state.realProbeEnabled = d.object(forKey: Keys.realProbe) == nil ? true : d.bool(forKey: Keys.realProbe)
-        state.probeTarget = ProbeTarget.fromId(d.string(forKey: Keys.probeTarget))
+        if !d.bool(forKey: Keys.probeTargetV101DefaultCF) {
+            // v1.0.1 升级迁移：v1.0.0 里默认存的是 "google"，升级后一次性切到「☁️ Cloudflare 默认」
+            state.probeTarget = .cloudflare
+            state.realProbeEnabled = false
+            d.set(true, forKey: Keys.probeTargetV101DefaultCF)
+            d.set(ProbeTarget.cloudflare.rawValue, forKey: Keys.probeTarget)
+            d.set(false, forKey: Keys.realProbe)
+        } else {
+            state.probeTarget = ProbeTarget.fromId(d.string(forKey: Keys.probeTarget))
+            if state.probeTarget == .cloudflare {
+                // 保持开关与测速服务一致：Cloudflare 默认 = 只测 CF 直连（不启 Stage-2）
+                state.realProbeEnabled = false
+            }
+        }
         state.favoriteIps = FavoriteIpRecord.decodeList(from: d.data(forKey: Keys.favoriteIps))
         let savedPort = d.object(forKey: Keys.port) == nil ? 443 : d.integer(forKey: Keys.port)
         let port = (1...65535).contains(savedPort) ? savedPort : 443
