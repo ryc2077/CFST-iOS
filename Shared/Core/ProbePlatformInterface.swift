@@ -14,7 +14,7 @@ final class ProbePlatformInterface: NSObject, LibboxPlatformInterfaceProtocol, L
 
     // MARK: - LibboxPlatformInterfaceProtocol
 
-    func autoDetectInterfaceControl(_ fd: Int32) throws {}
+    func autoDetectControl(_ fd: Int32) throws {}
 
     func cancelNotification(_ identifier: String?, typeID: Int32) throws {}
 
@@ -75,7 +75,7 @@ final class ProbePlatformInterface: NSObject, LibboxPlatformInterfaceProtocol, L
 
     func registerMyInterface(_ name: String?) {}
 
-    func sendNotification(_ notification: LibboxNotification?) throws {}
+    func send(_ notification: LibboxNotification?) throws {}
 
     func startDefaultInterfaceMonitor(_ listener: LibboxInterfaceUpdateListenerProtocol?) throws {}
 
@@ -87,7 +87,7 @@ final class ProbePlatformInterface: NSObject, LibboxPlatformInterfaceProtocol, L
 
     func underNetworkExtension() -> Bool { false }
 
-    func usePlatformAutoDetectInterfaceControl() -> Bool { false }
+    func usePlatformAutoDetectControl() -> Bool { false }
 
     func usePlatformBridge() -> Bool { false }
 

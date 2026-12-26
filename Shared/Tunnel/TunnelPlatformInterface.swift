@@ -189,9 +189,9 @@ final class TunnelPlatformInterface: NSObject, LibboxPlatformInterfaceProtocol, 
 
     // MARK: - 默认接口监控（NWPathMonitor）
 
-    func usePlatformAutoDetectInterfaceControl() -> Bool { false }
+    func usePlatformAutoDetectControl() -> Bool { false }
 
-    func autoDetectInterfaceControl(_ fd: Int32) throws {}
+    func autoDetectControl(_ fd: Int32) throws {}
 
     func startDefaultInterfaceMonitor(_ listener: LibboxInterfaceUpdateListenerProtocol?) throws {
         guard let listener = listener else { return }
@@ -229,7 +229,7 @@ final class TunnelPlatformInterface: NSObject, LibboxPlatformInterfaceProtocol, 
         }
     }
 
-    private func onUpdateDefaultInterface(_ listener: LibboxInterfaceUpdateListenerProtocol, _ path: NWPath) {
+    private func onUpdateDefaultInterface(_ listener: LibboxInterfaceUpdateListenerProtocol, _ path: Network.NWPath) {
         let networkPath = describeNetworkPath(path)
         listener.updateNetworkPath(networkPath)
         monitorLock.lock()
@@ -250,7 +250,7 @@ final class TunnelPlatformInterface: NSObject, LibboxPlatformInterfaceProtocol, 
         )
     }
 
-    private func describeNetworkPath(_ path: NWPath) -> String {
+    private func describeNetworkPath(_ path: Network.NWPath) -> String {
         var components: [String] = []
         switch path.status {
         case .satisfied: components.append("satisfied")
@@ -363,7 +363,7 @@ final class TunnelPlatformInterface: NSObject, LibboxPlatformInterfaceProtocol, 
 
     func localDNSTransport() -> LibboxLocalDNSTransportProtocol? { nil }
 
-    func sendNotification(_ notification: LibboxNotification?) throws {}
+    func send(_ notification: LibboxNotification?) throws {}
 
     func cancelNotification(_ identifier: String?, typeID: Int32) throws {}
 
