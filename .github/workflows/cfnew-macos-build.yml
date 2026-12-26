@@ -1,0 +1,133 @@
+name: Build CFNew macOS arm64 (Apple Silicon · Menu Bar · Liquid Glass)
+
+on:
+  push:
+    branches: [ cfnew-macos ]
+    paths-ignore:
+      - "**.md"
+  workflow_dispatch:
+
+concurrency:
+  group: cfnew-macos-build
+  cancel-in-progress: true
+
+env:
+  SING_BOX_TAG: v1.14.11
+  SING_BOX_VERSION: "1.14.11"
+  SING_BOX_URL: https://github.com/SagerNet/sing-box/releases/download/v1.14.11/sing-box-1.14.11-darwin-arm64.tar.gz
+  # 官方 sing-box-1.14.11-darwin-arm64.tar.gz（2026-12-26 核对）
+  SING_BOX_SHA256: d0a70b99f597a6c8fdda1e74f3d378f534dea04c2ca43517f25717545b33f01a
+  XCODEGEN_VERSION: "2.49.1"
+
+jobs:
+  build-macos:
+    # macos-26: arm64 运行器 + Xcode 26（macOS 26 SDK）→ 使用 macOS 26 原生 Liquid Glass API。
+    # 如需旧镜像：改成 runs-on: macos-15（arm64，Xcode 16 / macOS 15 SDK）也能构建，只是走 macOS 13–15 毛玻璃降级。
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository (cfnew-macos branch)
+        uses: actions/checkout@v4
+
+      - name: Show runner arch, Xcode version and macOS SDK
+        run: |
+          uname -m
+          sw_vers
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-version
+          xcrun --sdk macosx --show-sdk-path
+
+      - name: Download official sing-box ${{ env.SING_BOX_TAG }} (darwin-arm64) and verify SHA-256
+        run: |
+          set -euo pipefail
+          mkdir -p bin
+          curl -fsSL -o /tmp/sing-box.tar.gz "$SING_BOX_URL"
+          echo "${SING_BOX_SHA256}  /tmp/sing-box.tar.gz" | shasum -a 256 -c -
+          rm -rf /tmp/sing-box-dist && mkdir -p /tmp/sing-box-dist
+          tar -xzf /tmp/sing-box.tar.gz -C /tmp/sing-box-dist
+          SRC="$(find /tmp/sing-box-dist -type f -name sing-box | head -n 1)"
+          test -n "$SRC"
+          cp "$SRC" bin/sing-box
+          chmod +x bin/sing-box
+          file bin/sing-box
+          lipo -archs bin/sing-box
+          ./bin/sing-box version
+
+      - name: Install XcodeGen (prebuilt release, no Homebrew build)
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/xcodegen.zip "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          rm -rf /tmp/xcodegen-dist && unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen-dist
+          sudo mkdir -p /usr/local/bin /usr/local/share/xcodegen
+          sudo cp /tmp/xcodegen-dist/xcodegen/bin/xcodegen /usr/local/bin/xcodegen
+          sudo chmod +x /usr/local/bin/xcodegen
+          sudo cp -R /tmp/xcodegen-dist/xcodegen/share/xcodegen/ /usr/local/share/xcodegen/
+          xcodegen --version
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build CFNew.app (Release · arm64 · macOS 13.0+ · unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project CFNewMac.xcodeproj \
+            -scheme CFNewMac \
+            -configuration Release \
+            -sdk macosx \
+            -destination 'generic/platform=macOS' \
+            -derivedDataPath build/DerivedData \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            clean build | tail -n 150
+
+      - name: Verify built bundle layout (CFNew.app + bundled sing-box)
+        run: |
+          set -euo pipefail
+          APP="build/DerivedData/Build/Products/Release/CFNew.app"
+          test -d "$APP"
+          ls -la "$APP/Contents"
+          ls -la "$APP/Contents/Resources" "$APP/Contents/Resources/bin"
+          test -x "$APP/Contents/Resources/bin/sing-box"
+          test -f "$APP/Contents/Resources/china_ip_list.txt"
+          file "$APP/Contents/MacOS/CFNew"
+          lipo -archs "$APP/Contents/MacOS/CFNew"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$APP/Info.plist"
+          "$APP/Contents/Resources/bin/sing-box" version
+
+      - name: Ad-hoc sign CFNew.app (deep, arm64 native)
+        run: |
+          set -euo pipefail
+          APP="build/DerivedData/Build/Products/Release/CFNew.app"
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -dv --verbose=4 "$APP" 2>&1 | head -n 30
+          spctl --assess --type execute --verbose=2 "$APP" 2>&1 || true
+
+      - name: Package CFNew-macOS-arm64.dmg (drag-to-Applications) + .zip + .sha256
+        run: |
+          set -euo pipefail
+          APP="build/DerivedData/Build/Products/Release/CFNew.app"
+          rm -rf dmg-stage && mkdir -p dmg-stage
+          cp -R "$APP" dmg-stage/
+          ln -s /Applications dmg-stage/Applications
+          hdiutil create -volname "CFNew" -srcfolder dmg-stage -ov -format UDZO "CFNew-macOS-arm64.dmg"
+          rm -rf dmg-stage
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "CFNew-macOS-arm64.zip"
+          ls -la CFNew-macOS-arm64.*
+          shasum -a 256 "CFNew-macOS-arm64.dmg" "CFNew-macOS-arm64.zip" | tee CFNew-macOS-arm64.sha256
+
+      - name: Upload CFNew macOS arm64 artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: CFNew-macOS-arm64
+          path: |
+            CFNew-macOS-arm64.dmg
+            CFNew-macOS-arm64.zip
+            CFNew-macOS-arm64.sha256
+          retention-days: 14
