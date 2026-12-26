@@ -21,9 +21,8 @@ env:
 
 jobs:
   build-macos:
-    # macos-26: arm64 运行器 + Xcode 26（macOS 26 SDK）→ 使用 macOS 26 原生 Liquid Glass API。
-    # 如需旧镜像：改成 runs-on: macos-15（arm64，Xcode 16 / macOS 15 SDK）也能构建，只是走 macOS 13–15 毛玻璃降级。
-    runs-on: macos-26
+    # macos-26-intel: Xcode 26（macOS 26 SDK），避开 GitHub macos-26 arm64 托管机缺容量排队，交叉编出 ARCHS=arm64。
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       - name: Checkout repository (cfnew-macos branch)
@@ -51,7 +50,7 @@ jobs:
           chmod +x bin/sing-box
           file bin/sing-box
           lipo -archs bin/sing-box
-          ./bin/sing-box version
+          if [ "$(uname -m)" = "arm64" ]; then ./bin/sing-box version; else echo "skip exec arm64 sing-box on $(uname -m) runner"; fi
 
       - name: Install XcodeGen (prebuilt release, no Homebrew build)
         run: |
@@ -95,10 +94,10 @@ jobs:
           test -f "$APP/Contents/Resources/china_ip_list.txt"
           file "$APP/Contents/MacOS/CFNew"
           lipo -archs "$APP/Contents/MacOS/CFNew"
-          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist"
-          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist"
-          /usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$APP/Info.plist"
-          "$APP/Contents/Resources/bin/sing-box" version
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$APP/Contents/Info.plist"
+          if [ "$(uname -m)" = "arm64" ]; then "$APP/Contents/Resources/bin/sing-box" version; else file "$APP/Contents/Resources/bin/sing-box"; fi
 
       - name: Ad-hoc sign CFNew.app (deep, arm64 native)
         run: |
