@@ -15,6 +15,10 @@ settings:
     ENABLE_BITCODE: "NO"
     # Xcode 26 warns when the deployment target is below the SDK's documented floor. Keep iOS 15.0 as the real minimum.
     __DIAGNOSE_INVALID_DEPLOYMENT_TARGET_AS_ERROR: "NO"
+    # Libbox（sing-box 1.14.11 静态 xcframework）依赖 Go/Chromium 运行时的系统库：
+    # - UIKit：base::ios::ScopedCriticalAction 引用 UIApplication / UIDevice / UIBackgroundTaskInvalid
+    # - libresolv：Go darwin 解析器引用 res_9_ninit / res_9_nsearch / res_9_nclose
+    OTHER_LDFLAGS: "$(inherited) -framework UIKit -lresolv"
 
 packages:
   # Clash YAML 订阅解析（App 目标使用；Tunnel 目标不解析订阅，不需要 Yams）
