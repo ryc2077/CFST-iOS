@@ -53,7 +53,9 @@ final class TunnelManager {
                 proto.serverAddress = "127.0.0.1"
                 proto.providerConfiguration = ["mode": "cfnew"]
                 proto.includeAllNetworks = false
-                proto.excludeAPNs = false
+                if #available(iOS 16.4, *) {
+                    proto.excludeAPNs = false
+                }
                 mgr.protocolConfiguration = proto
                 mgr.localizedDescription = TunnelManager.vpnDescription
                 mgr.isEnabled = true
@@ -81,7 +83,9 @@ final class TunnelManager {
                 proto.serverAddress = "127.0.0.1"
                 proto.providerConfiguration = ["mode": "cfnew"]
                 proto.includeAllNetworks = false
-                proto.excludeAPNs = false
+                if #available(iOS 16.4, *) {
+                    proto.excludeAPNs = false
+                }
                 mgr.protocolConfiguration = proto
                 mgr.localizedDescription = TunnelManager.vpnDescription
                 mgr.isEnabled = true
